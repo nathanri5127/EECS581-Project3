@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Expense and Balance Projection - Runway Financial</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <style>
+        .muted { color: #64748b; }
+        .notice {
+            background: #fef9c3;
+            color: #854d0e;
+            border: 1px solid #eab308;
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .warning {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #ef4444;
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .table-scroll { overflow-x: auto; }
+        .charges { font-size: 0.85em; color: #64748b; text-align: left; }
+    </style>
+</head>
+
+<body>
+    <div class="navbar">
+        <strong>Runway Financial</strong>
+
+        <span style="float:right">
+
+            Welcome {{ current_user.username }}
+
+            |
+            <a href="{{ url_for('dashboard.dashboard') }}">Dashboard</a>
+            <a href="{{ url_for('analysis.monthly_analysis') }}">Monthly Analysis</a>
+            <a href="/analysis/recurring-seasonal">Spending Patterns</a>
+            <a href="/analysis/projection">Projections</a>
+
+            |
+            <a href="/logout">Logout</a>
+
+        </span>
+    </div>
+
+    <div class="container">
+
+        <h1>Expense and Balance Projection</h1>
+
+        {# Author: Claude Sonnet 5.5 supervised by Fabrizio Falcon #}
+
+        {% if projection["has_data"] %}
+
+        {% if projection["short_history"] %}
+        <div class="notice">
+            Your data covers only {{ projection["history_months"] }}
+            month{{ "s" if projection["history_months"] != 1 else "" }}.
+            With so little history these numbers are rough estimates.
+        </div>
+        {% endif %}
+
+        {% if projection["skipped"] %}
+        <div class="notice">
+            {{ projection["skipped"] }} transaction{{ "s" if projection["skipped"] != 1 else "" }}
+            had an unreadable date and {{ "were" if projection["skipped"] != 1 else "was" }}
+            left out of the spending estimates.
+        </div>
+        {% endif %}
+
+        {% if projection["first_negative_label"] %}
+        <div class="warning">
+            At this pace your balance goes below zero in
+            <strong>{{ projection["first_negative_label"] }}</strong>.
+        </div>
+        {% endif %}
+
+        <div class="summary-grid">
+
+            <div class="summary-card">
+                <h3>Current Balance</h3>
+                <h2>
+                    {% if projection["starting_balance"] < 0 %}-{% endif %}${{ "%.2f"|format(projection["starting_balance"]|abs) }}
+                </h2>
+            </div>
+
+            <div class="summary-card">
+                <h3>Balance After {{ projection["months"]|length }} Months</h3>
+                <h2>
+                    {% if projection["ending_balance"] < 0 %}-{% endif %}${{ "%.2f"|format(projection["ending_balance"]|abs) }}
+                </h2>
+            </div>
+
+            <div class="summary-card">
+                <h3>Projected Expenses Per Month</h3>
+                <h2>-${{ "%.2f"|format(projection["average_monthly_expenses"]) }}</h2>
+            </div>
+
+            <div class="summary-card">
+                <h3>Lowest Balance</h3>
+                <h2>
+                    {% if projection["lowest_balance"] < 0 %}-{% endif %}${{ "%.2f"|format(projection["lowest_balance"]|abs) }}
+                </h2>
+                <p class="muted">{{ projection["lowest_balance_label"] }}</p>
+            </div>
+
+        </div>
+
+        <div class="card" style="margin-top: 25px;">
+
+            <h2>Month by Month</h2>
+
+            <p class="muted">
+                Recurring expenses are placed on their usual dates. All other
+                spending is estimated at
+                ${{ "%.2f"|format(projection["baseline_monthly_expenses"]) }}
+                per month (your average non-recurring spending).
+                Income is
+                {% if projection["income_is_assumed"] %}assumed to be your average of{% else %}set to{% endif %}
+                ${{ "%.2f"|format(projection["monthly_income"]) }} per month.
+                Your balance starts from the net of every uploaded transaction.
+            </p>
+
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            <th>Income</th>
+                            <th>Recurring</th>
+                            <th>Other</th>
+                            <th>Total Expenses</th>
+                            <th>Net</th>
+                            <th>Ending Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in projection["months"] %}
+                        <tr>
+                            <td>{{ m["label"] }}</td>
+                            <td><span style="color:green">${{ "%.2f"|format(m["income"]) }}</span></td>
+                            <td>-${{ "%.2f"|format(m["recurring_expenses"]) }}</td>
+                            <td>-${{ "%.2f"|format(m["other_expenses"]) }}</td>
+                            <td><span style="color:red">-${{ "%.2f"|format(m["total_expenses"]) }}</span></td>
+                            <td>
+                                {% if m["net"] < 0 %}
+                                    <span style="color:red">-${{ "%.2f"|format(m["net"]|abs) }}</span>
+                                {% else %}
+                                    <span style="color:green">${{ "%.2f"|format(m["net"]) }}</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if m["end_balance"] < 0 %}
+                                    <span style="color:red">-${{ "%.2f"|format(m["end_balance"]|abs) }}</span>
+                                {% else %}
+                                    ${{ "%.2f"|format(m["end_balance"]) }}
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+
+            <h2>Scheduled Recurring Charges</h2>
+
+            {% if projection["months"] and projection["recurring_items"] %}
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            <th>Charges</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in projection["months"] %}
+                        <tr>
+                            <td>{{ m["label"] }}</td>
+                            <td class="charges">
+                                {% for c in m["charges"] %}
+                                    {{ c["date"] }}: {{ c["description"] }}
+                                    (${{ "%.2f"|format(c["amount"]) }}){% if not loop.last %}<br>{% endif %}
+                                {% else %}
+                                    No recurring charges scheduled
+                                {% endfor %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p>
+                No recurring expenses were detected, so the projection uses
+                your average spending only.
+            </p>
+            {% endif %}
+
+            {% if projection["ended_items"] %}
+            <p class="muted">
+                Not projected because they stopped appearing:
+                {% for item in projection["ended_items"] %}{{ item["description"] }}{% if not loop.last %}, {% endif %}{% endfor %}.
+            </p>
+            {% endif %}
+
+        </div>
+
+        {% else %}
+
+        <div class="card">
+            <p>
+                No transactions to project yet. Upload your transactions on
+                the dashboard to see where your balance is heading.
+            </p>
+        </div>
+
+        {% endif %}
+
+    </div>
+</body>
+</html>

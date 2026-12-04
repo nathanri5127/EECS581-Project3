@@ -1,0 +1,265 @@
+"""
+Description:
+Projects future expenses and the account balance, month by month.
+
+Responsibilities:
+- Schedule the next charges of each recurring expense (from the
+  recurring expense detector) on their real dates
+- Estimate everything else the user spends as a monthly average
+- Add an income assumption and roll the balance forward
+
+Dependencies:
+- pandas
+- services.recurring_analysis (find_recurring_expenses, FREQUENCIES)
+- services.analysis_utils (transactions_to_frame)
+- services.monte_carlo (MIN_HISTORY_MONTHS)
+
+How it works:
+  1. Start from the user's current net balance (all income minus all
+     expenses, same as the dashboard).
+  2. Recurring expenses (rent, Netflix, ...) are projected on their
+     schedule: a monthly bill lands once a month, a yearly one only if
+     its date falls inside the projection window.
+  3. All other spending (food, shopping, ...) is projected as the average
+     monthly amount of the non-recurring expenses in the history.
+  4. Income is projected as the average monthly income (or a number the
+     caller passes in, e.g. from a future income projection).
+  5. Balance each month = previous balance + income - expenses.
+
+The projection starts the month AFTER the user's latest transaction, so
+it works the same on old uploads as on fresh ones.
+"""
+import calendar
+from datetime import date
+
+import pandas as pd
+
+from services.analysis_utils import transactions_to_frame
+from services.monte_carlo import MIN_HISTORY_MONTHS
+from services.recurring_analysis import (
+    FREQUENCIES,
+    find_recurring_expenses,
+    normalize_description,
+)
+
+DEFAULT_MONTHS = 6
+
+# A recurring expense whose last charge is older than this many periods
+# is treated as cancelled and is not projected.
+STALE_AFTER_PERIODS = 2
+
+_FREQ_BY_LABEL = {f["label"]: f for f in FREQUENCIES}
+
+
+def _nth_charge(last_date, label, k):
+    """Date of the k-th charge after `last_date` (k = 1, 2, ...).
+
+    Counting from the original date (instead of adding one period to the
+    previous result) keeps a "31st of the month" bill from drifting to the
+    28th after February.
+    """
+    last = pd.Timestamp(last_date)
+    if label == "Weekly":
+        return last + pd.DateOffset(days=7 * k)
+    if label == "Biweekly":
+        return last + pd.DateOffset(days=14 * k)
+    if label == "Monthly":
+        return last + pd.DateOffset(months=k)
+    if label == "Quarterly":
+        return last + pd.DateOffset(months=3 * k)
+    return last + pd.DateOffset(years=k)
+
+
+def _add_months(year, month, offset):
+    index = year * 12 + (month - 1) + offset
+    return index // 12, index % 12 + 1
+
+
+def _empty(skipped, start_balance):
+    return {
+        "has_data": False,
+        "skipped": skipped,
+        "history_months": 0,
+        "short_history": False,
+        "starting_balance": start_balance,
+        "ending_balance": start_balance,
+        "months": [],
+        "recurring_items": [],
+        "ended_items": [],
+        "baseline_monthly_expenses": 0.0,
+        "monthly_income": 0.0,
+        "income_is_assumed": True,
+        "lowest_balance": start_balance,
+        "lowest_balance_label": None,
+        "first_negative_label": None,
+        "average_monthly_expenses": 0.0,
+        "total_expenses": 0.0,
+    }
+
+
+def project_expenses_and_balance(
+    transactions, months=DEFAULT_MONTHS, monthly_income=None
+):
+    """Project expenses and balance for the next `months` months.
+
+    `transactions` is any list of objects with .date, .description,
+    .amount and .category (Transaction rows or simple test objects).
+    `monthly_income` overrides the income assumption (a positive number);
+    when None, the average monthly income of the history is used.
+
+    Returns a dict:
+      has_data                  False if no transaction had a readable date
+      skipped                   rows ignored because the date was unreadable
+      history_months            months between first and last transaction
+      short_history             True when below MIN_HISTORY_MONTHS
+      starting_balance          net balance of all transactions
+      ending_balance            balance at the end of the projection
+      months                    one dict per future month:
+                                  label, year, month, income,
+                                  recurring_expenses, other_expenses,
+                                  total_expenses, net, start_balance,
+                                  end_balance, charges
+                                (charges: list of dicts with description,
+                                date, amount for scheduled recurring
+                                charges)
+      recurring_items           recurring expenses that were projected
+      ended_items               recurring expenses that look cancelled
+      baseline_monthly_expenses average non-recurring spending per month
+      monthly_income            income used per month
+      income_is_assumed         True unless the caller passed monthly_income
+      lowest_balance / lowest_balance_label
+      first_negative_label      first month ending below zero, or None
+      average_monthly_expenses / total_expenses  over the projection
+    """
+    if months < 1:
+        raise ValueError("months must be positive.")
+
+    all_transactions = list(transactions)
+    start_balance = round(
+        sum(float(t.amount) for t in all_transactions), 2
+    )
+
+    df, skipped = transactions_to_frame(all_transactions)
+    if df.empty:
+        return _empty(skipped, start_balance)
+
+    df = df.copy()
+    df["period"] = df["date"].dt.to_period("M")
+    first_period, last_period = df["period"].min(), df["period"].max()
+    full_range = pd.period_range(first_period, last_period, freq="M")
+    history_months = len(full_range)
+    anchor = df["date"].max()
+
+    # --- recurring expenses: split into active and ended ---------------
+    detected = find_recurring_expenses(all_transactions)["items"]
+    active, ended = [], []
+    for item in detected:
+        freq = _FREQ_BY_LABEL[item["frequency"]]
+        age_days = (anchor.date() - item["last_date"]).days
+        if age_days > STALE_AFTER_PERIODS * freq["days"] + freq["tolerance"]:
+            ended.append(item)
+        else:
+            active.append(item)
+
+    # Spending that belongs to a detected recurring merchant (active or
+    # ended) is not part of the "everyday" baseline.
+    recurring_keys = {
+        normalize_description(item["description"]) for item in detected
+    }
+
+    # --- baseline: average monthly spending outside recurring ----------
+    expenses = df[df["amount"] < 0].copy()
+    expenses["key"] = expenses["description"].map(normalize_description)
+    other = expenses[~expenses["key"].isin(recurring_keys)]
+    other_monthly = (
+        (-other.groupby("period")["amount"].sum())
+        .reindex(full_range, fill_value=0.0)
+    )
+    baseline = float(other_monthly.mean())
+
+    # --- income assumption ---------------------------------------------
+    income_is_assumed = monthly_income is None
+    if income_is_assumed:
+        income_by_month = (
+            df[df["amount"] > 0].groupby("period")["amount"].sum()
+            .reindex(full_range, fill_value=0.0)
+        )
+        monthly_income = float(income_by_month.mean())
+    monthly_income = float(monthly_income)
+
+    # --- project month by month ----------------------------------------
+    first_year, first_month = _add_months(
+        last_period.year, last_period.month, 1
+    )
+    window_start = pd.Timestamp(first_year, first_month, 1)
+
+    projected = []
+    for offset in range(months):
+        year, month = _add_months(first_year, first_month, offset)
+        projected.append({
+            "label": f"{calendar.month_name[month]} {year}",
+            "year": year,
+            "month": month,
+            "charges": [],
+        })
+
+    for item in active:
+        last_date = pd.Timestamp(item["last_date"])
+        k = 1
+        while True:
+            when = _nth_charge(last_date, item["frequency"], k)
+            k += 1
+            if when < window_start:
+                continue
+            slot = (when.year - first_year) * 12 + (when.month - first_month)
+            if slot >= months:
+                break
+            projected[slot]["charges"].append({
+                "description": item["description"],
+                "date": when.date(),
+                "amount": item["average_amount"],
+            })
+
+    balance = start_balance
+    lowest = None
+    first_negative = None
+    for row in projected:
+        row["charges"].sort(key=lambda c: (c["date"], c["description"]))
+        recurring_total = sum(c["amount"] for c in row["charges"])
+        total = recurring_total + baseline
+        net = monthly_income - total
+        row["income"] = round(monthly_income, 2)
+        row["recurring_expenses"] = round(recurring_total, 2)
+        row["other_expenses"] = round(baseline, 2)
+        row["total_expenses"] = round(total, 2)
+        row["net"] = round(net, 2)
+        row["start_balance"] = round(balance, 2)
+        balance += net
+        row["end_balance"] = round(balance, 2)
+        if lowest is None or row["end_balance"] < lowest["end_balance"]:
+            lowest = row
+        if first_negative is None and row["end_balance"] < 0:
+            first_negative = row
+
+    total_expenses = sum(r["total_expenses"] for r in projected)
+    return {
+        "has_data": True,
+        "skipped": skipped,
+        "history_months": history_months,
+        "short_history": history_months < MIN_HISTORY_MONTHS,
+        "starting_balance": start_balance,
+        "ending_balance": round(balance, 2),
+        "months": projected,
+        "recurring_items": active,
+        "ended_items": ended,
+        "baseline_monthly_expenses": round(baseline, 2),
+        "monthly_income": round(monthly_income, 2),
+        "income_is_assumed": income_is_assumed,
+        "lowest_balance": lowest["end_balance"],
+        "lowest_balance_label": lowest["label"],
+        "first_negative_label": (
+            first_negative["label"] if first_negative else None
+        ),
+        "average_monthly_expenses": round(total_expenses / months, 2),
+        "total_expenses": round(total_expenses, 2),
+    }
