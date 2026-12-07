@@ -11,7 +11,9 @@ Responsibilities:
 Dependencies:
 - Flask
 """
-from flask import Blueprint, render_template
+import math
+
+from flask import Blueprint, render_template, request
 from flask_login import current_user, login_required
 
 from models.transaction import Transaction
@@ -58,8 +60,17 @@ def projection():
         )
         .all()
     )
+    # Req 19.3: the user can type a starting balance. Blank means use the
+    # dashboard net balance; anything that isn't a number is ignored and
+    # the page says so.
+    starting_balance, balance_error = _read_starting_balance(
+        request.args.get("starting_balance", "")
+    )
+
     # projection code added 12/6/26 by Claude Opus 5.5. Verified that the projection is working correctly and returns the expected results.
-    projection = project_expenses_and_balance(transactions)
+    projection = project_expenses_and_balance(
+        transactions, starting_balance=starting_balance
+    )
 
     # Req 21: 80% range for each month, from the Monte Carlo simulation
     # over the same months. forecast_months returns None (no range shown)
@@ -76,4 +87,24 @@ def projection():
         "projection.html",
         projection=projection,
         min_history_months=MIN_HISTORY_MONTHS,
+        balance_error=balance_error,
     )
+
+
+def _read_starting_balance(raw):
+    """Turn the Starting Balance box into a number.
+
+    Returns (value, error): value is None when the box is blank or bad,
+    error is a message for the page when the text wasn't a number.
+    "$1,250.50" and "1250.5" both work.
+    """
+    text = raw.strip().replace("$", "").replace(",", "")
+    if not text:
+        return None, None
+    try:
+        value = float(text)
+    except ValueError:
+        return None, "Starting balance must be a number, like 1250.00."
+    if not math.isfinite(value):
+        return None, "Starting balance must be a number, like 1250.00."
+    return value, None

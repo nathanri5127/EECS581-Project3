@@ -381,3 +381,69 @@ def test_dashboard_links_to_projection(client, make_user, login):
     login(make_user("alice"))
     html = client.get("/dashboard").get_data(as_text=True)
     assert 'href="/analysis/projection"' in html
+
+
+# ---- Req 19.3: user-entered starting balance (TC-MC-6) --------------------
+
+def test_starting_balance_defaults_to_dashboard_net_balance():
+    result = project_expenses_and_balance(history())
+    assert result["starting_balance"] == result["default_starting_balance"]
+    assert result["starting_balance_is_custom"] is False
+
+
+def test_custom_starting_balance_shifts_every_month_equally():
+    default = project_expenses_and_balance(history())
+    custom = project_expenses_and_balance(
+        history(), starting_balance=default["starting_balance"] + 1000
+    )
+    assert custom["starting_balance_is_custom"] is True
+    assert custom["default_starting_balance"] == default["starting_balance"]
+    for a, b in zip(default["months"], custom["months"]):
+        assert b["end_balance"] == pytest.approx(a["end_balance"] + 1000)
+
+
+def _six_months(alice):
+    add_transactions(alice, [
+        (f"2026-{m:02d}-{d:02d}", name, amount)
+        for m in range(1, 7)
+        for d, name, amount in [
+            (15, "Paycheck", 3000),
+            (1, "Rent", -1000),
+            (10, "Netflix", -15),
+        ]
+    ])
+
+
+def test_route_has_starting_balance_box(client, make_user, login):
+    alice = make_user("alice")
+    _six_months(alice)
+    login(alice)
+
+    html = client.get("/analysis/projection").get_data(as_text=True)
+    assert 'name="starting_balance"' in html
+    # Default is the dashboard net balance: 6 * (3000 - 1000 - 15).
+    assert 'value="11910.00"' in html
+
+
+def test_route_uses_entered_starting_balance(client, make_user, login):
+    alice = make_user("alice")
+    _six_months(alice)
+    login(alice)
+
+    html = client.get(
+        "/analysis/projection?starting_balance=$1,000"
+    ).get_data(as_text=True)
+    assert 'value="1000.00"' in html
+    assert "Reset to dashboard balance" in html
+
+
+def test_route_ignores_bad_starting_balance(client, make_user, login):
+    alice = make_user("alice")
+    _six_months(alice)
+    login(alice)
+
+    html = client.get(
+        "/analysis/projection?starting_balance=abc"
+    ).get_data(as_text=True)
+    assert "Starting balance must be a number" in html
+    assert 'value="11910.00"' in html
