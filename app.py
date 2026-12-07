@@ -20,6 +20,7 @@ Dependencies:
 
 from flask import Flask
 from flask_migrate import Migrate
+from werkzeug.middleware.proxy_fix import ProxyFix
 from extensions import db
 from routes.auth import auth_bp
 from routes.dashboard import dashboard_bp
@@ -32,6 +33,11 @@ app = Flask(__name__)
 app.config.from_object(
     "config.Config"
 )
+
+# Req 23: on the live site the app sits behind the host's HTTPS proxy.
+# ProxyFix trusts one proxy's X-Forwarded-* headers, so Flask knows the
+# request came in over https:// (needed for the secure session cookie).
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 db.init_app(app)
 

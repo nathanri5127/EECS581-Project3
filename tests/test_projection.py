@@ -6,7 +6,12 @@ import pytest
 
 from extensions import db
 from models.transaction import Transaction
-from services.projection import project_expenses_and_balance
+from services.monte_carlo import forecast_months
+from services.monthly_analysis import analyze_monthly
+from services.projection import (
+    add_confidence_intervals,
+    project_expenses_and_balance,
+)
 
 
 def tx(day, description, amount):
@@ -171,6 +176,108 @@ def test_projection_crosses_year_boundary():
     assert labels == ["January 2027", "February 2027", "March 2027"]
 
 
+# ---- Req 21: forecast confidence intervals (TC-MC-8) --------------------
+
+def with_ranges(rows, months=6):
+    """Projection plus the 80% range, the same way the route builds it."""
+    projection = project_expenses_and_balance(rows, months=months)
+    forecast = forecast_months(
+        analyze_monthly(rows)["months"], months=months
+    )
+    return add_confidence_intervals(projection, forecast)
+
+
+def varied_history():
+    """Jan-Jun 2026 with income and spending that change every month."""
+    pay = [800, 3200, 1500, 0, 2600, 1200]
+    spend = [900, 1400, 700, 1100, 2000, 600]
+    rows = []
+    for i, (p, s) in enumerate(zip(pay, spend), start=1):
+        if p:
+            rows.append(tx(date(2026, i, 15), "Client payment", p))
+        rows.append(tx(date(2026, i, 20), f"Store {i}", -s))
+    return rows
+
+
+def test_each_month_shows_its_80_percent_range():
+    result = with_ranges(varied_history())
+    for m in result["months"]:
+        assert {"balance_low", "balance_typical", "balance_high"} <= m.keys()
+    assert result["confidence"]["level"] == 80
+    assert result["confidence"]["in_ten"] == 8
+
+
+def test_low_typical_high_are_in_order():
+    result = with_ranges(varied_history())
+    for m in result["months"]:
+        assert m["balance_low"] <= m["balance_typical"] <= m["balance_high"]
+    # With income that varies, the range really is a range.
+    last = result["months"][-1]
+    assert last["balance_low"] < last["balance_high"]
+
+
+def test_summary_uses_last_month_and_matches_table():
+    result = with_ranges(varied_history())
+    last = result["months"][-1]
+    c = result["confidence"]
+    assert c["label"] == last["label"] == "December 2026"
+    assert (c["low"], c["typical"], c["high"]) == (
+        last["balance_low"], last["balance_typical"], last["balance_high"]
+    )
+    assert c["summary"] == (
+        f"In 8 out of 10 simulations, your balance in December 2026 is "
+        f"between ${last['balance_low']:.2f} and ${last['balance_high']:.2f}."
+    ).replace("$-", "-$")
+
+
+def test_constant_months_give_a_single_balance():
+    # Every month is +3000 - 1075, so every simulated future is the same.
+    result = with_ranges(history())
+    for m in result["months"]:
+        assert m["balance_low"] == m["balance_typical"] == m["balance_high"]
+        assert m["balance_typical"] == m["end_balance"]
+
+
+def test_range_shifts_with_the_starting_balance():
+    rows = varied_history()
+    forecast = forecast_months(analyze_monthly(rows)["months"])
+    base = add_confidence_intervals(
+        project_expenses_and_balance(rows), forecast)
+    richer_projection = project_expenses_and_balance(rows)
+    richer_projection["starting_balance"] += 500
+    richer = add_confidence_intervals(richer_projection, forecast)
+    for a, b in zip(base["months"], richer["months"]):
+        for key in ("balance_low", "balance_typical", "balance_high"):
+            assert b[key] == pytest.approx(a[key] + 500)
+
+
+def test_negative_balance_is_formatted_in_summary():
+    rows = [tx(date(2026, m, 5), f"Bill {m}", -1000) for m in range(1, 5)]
+    result = with_ranges(rows, months=2)
+    assert result["confidence"]["summary"] == (
+        "In 8 out of 10 simulations, your balance in June 2026 is "
+        "between -$6000.00 and -$6000.00."
+    )
+
+
+def test_no_range_without_enough_history():
+    rows = [tx(date(2026, 1, 15), "Paycheck", 1000)]
+    projection = project_expenses_and_balance(rows)
+    forecast = forecast_months(analyze_monthly(rows)["months"])
+    assert forecast is None
+    result = add_confidence_intervals(projection, forecast)
+    assert result["confidence"] is None
+    assert "balance_low" not in result["months"][0]
+
+
+def test_mismatched_months_are_rejected():
+    rows = varied_history()
+    projection = project_expenses_and_balance(rows, months=6)
+    forecast = forecast_months(analyze_monthly(rows)["months"], months=3)
+    with pytest.raises(ValueError):
+        add_confidence_intervals(projection, forecast)
+
+
 # ---- route tests (use the shared fixtures in conftest.py) ---------------
 
 def add_transactions(user, rows):
@@ -218,6 +325,43 @@ def test_route_shows_projection(client, make_user, login):
     assert "December 2026" in html
     assert "Scheduled Recurring Charges" in html
     assert "2026-07-01: Rent" in html
+
+
+def test_route_shows_confidence_range_and_summary(client, make_user, login):
+    alice = make_user("alice")
+    add_transactions(alice, [
+        (f"2026-{m:02d}-{d:02d}", name, amount)
+        for m in range(1, 7)
+        for d, name, amount in [
+            (15, "Paycheck", 3000),
+            (1, "Rent", -1000),
+            (10, "Netflix", -15),
+        ]
+    ])
+    login(alice)
+
+    html = client.get("/analysis/projection").get_data(as_text=True)
+
+    assert "Low (80%)" in html
+    assert "High (80%)" in html
+    # Start 6 * 1985 = 11910, then +1985 a month for 6 months.
+    assert (
+        "In 8 out of 10 simulations, your balance in December 2026 is "
+        "between $23820.00 and $23820.00."
+    ) in html
+    assert "What the range means" in html
+
+
+def test_route_hides_range_with_short_history(client, make_user, login):
+    alice = make_user("alice")
+    add_transactions(alice, [("2026-10-01", "Paycheck", 1000)])
+    login(alice)
+
+    html = client.get("/analysis/projection").get_data(as_text=True)
+
+    assert "Low (80%)" not in html
+    assert "out of 10 simulations" not in html
+    assert "Upload at least 3 months of transactions" in html
 
 
 def test_route_only_uses_current_users_transactions(client, make_user, login):

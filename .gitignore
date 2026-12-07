@@ -5,8 +5,10 @@ __pycache__/
 # Virtual Environment
 venv/
 
-# Secrets
+# Secrets (Req 23: secret values live only in the host's settings)
 .env
+.env.*
+!.env.example
 
 # IDE
 .vscode/

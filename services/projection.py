@@ -12,7 +12,7 @@ Dependencies:
 - pandas
 - services.recurring_analysis (find_recurring_expenses, FREQUENCIES)
 - services.analysis_utils (transactions_to_frame)
-- services.monte_carlo (MIN_HISTORY_MONTHS)
+- services.monte_carlo (MIN_HISTORY_MONTHS, CONFIDENCE_LEVEL)
 
 How it works:
   1. Start from the user's current net balance (all income minus all
@@ -28,6 +28,10 @@ How it works:
 
 The projection starts the month AFTER the user's latest transaction, so
 it works the same on old uploads as on fresh ones.
+
+add_confidence_intervals() (Req 21) then adds an 80% range to each month:
+the 10th to 90th percentile balance across the Monte Carlo simulated
+futures from services.monte_carlo.forecast_months.
 """
 import calendar
 from datetime import date
@@ -35,7 +39,7 @@ from datetime import date
 import pandas as pd
 
 from services.analysis_utils import transactions_to_frame
-from services.monte_carlo import MIN_HISTORY_MONTHS
+from services.monte_carlo import CONFIDENCE_LEVEL, MIN_HISTORY_MONTHS
 from services.recurring_analysis import (
     FREQUENCIES,
     find_recurring_expenses,
@@ -263,3 +267,81 @@ def project_expenses_and_balance(
         "average_monthly_expenses": round(total_expenses / months, 2),
         "total_expenses": round(total_expenses, 2),
     }
+
+
+# ---- Req 21: forecast confidence intervals --------------------------------
+# Added by Claude Opus 5.5 on 12/6/26. 
+# Verified that the projection is working correctly and returns the expected results.
+def _money(value):
+    """-1234.5 -> "-$1234.50", the same format as the forecast table."""
+    sign = "-" if value < 0 else ""
+    return f"{sign}${abs(value):.2f}"
+
+
+def add_confidence_intervals(projection, forecast):
+    """Add the 80% balance range (Req 21) to each projected month.
+
+    `projection` is the dict from project_expenses_and_balance() and
+    `forecast` is the dict from services.monte_carlo.forecast_months()
+    for the same number of months, or None when there isn't enough
+    history to simulate.
+
+    forecast_months() reports percentiles of the running total of net
+    cash. A month's balance is the starting balance plus that running
+    total, and adding the same amount to every simulated future does not
+    change which futures are in the bottom or top 10%, so:
+
+        balance percentile = starting balance + running-net percentile
+
+    Each row in projection["months"] gets:
+      balance_low      10th percentile balance (bad case)
+      balance_typical  median balance
+      balance_high     90th percentile balance (good case)
+    Percentiles are ordered, so low <= typical <= high always holds.
+
+    projection["confidence"] is set to None when there is no forecast,
+    otherwise to a dict for the page:
+      level        width of the range in percent (80)
+      in_ten       the same as "N out of 10" (8)
+      simulations  number of simulated futures
+      label        the last forecast month, e.g. "May 2027"
+      low, typical, high   that month's balances
+      summary      the sentence shown under the forecast table
+
+    Returns `projection` (changed in place).
+    """
+    projection["confidence"] = None
+    rows = projection["months"]
+    if not forecast or not rows:
+        return projection
+
+    bands = forecast["bands"]
+    if len(bands) != len(rows):
+        raise ValueError(
+            "forecast and projection must cover the same number of months."
+        )
+
+    start = projection["starting_balance"]
+    for row, band in zip(rows, bands):
+        row["balance_low"] = round(start + band["cumulative_low"], 2)
+        row["balance_typical"] = round(start + band["cumulative_typical"], 2)
+        row["balance_high"] = round(start + band["cumulative_high"], 2)
+
+    last = rows[-1]
+    level = forecast.get("confidence_level", CONFIDENCE_LEVEL)
+    in_ten = level // 10
+    projection["confidence"] = {
+        "level": level,
+        "in_ten": in_ten,
+        "simulations": forecast["simulations"],
+        "label": last["label"],
+        "low": last["balance_low"],
+        "typical": last["balance_typical"],
+        "high": last["balance_high"],
+        "summary": (
+            f"In {in_ten} out of 10 simulations, your balance in "
+            f"{last['label']} is between {_money(last['balance_low'])} "
+            f"and {_money(last['balance_high'])}."
+        ),
+    }
+    return projection

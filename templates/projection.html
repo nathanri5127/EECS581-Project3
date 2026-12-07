@@ -26,6 +26,8 @@
         }
         .table-scroll { overflow-x: auto; }
         .charges { font-size: 0.85em; color: #64748b; text-align: left; }
+        .range-cell { background: #f1f5f9; }
+        .confidence-summary { font-size: 1.1em; margin-top: 16px; }
     </style>
 </head>
 
@@ -54,6 +56,11 @@
         <h1>Expense and Balance Projection</h1>
 
         {# Author: Claude Sonnet 5.5 supervised by Fabrizio Falcon #}
+
+        {# Money in the same format everywhere on this page: -$1234.50 #}
+        {% macro money(value) %}{% if value < 0 %}-{% endif %}${{ "%.2f"|format(value|abs) }}{% endmacro %}
+
+        {% set confidence = projection["confidence"] %}
 
         {% if projection["has_data"] %}
 
@@ -137,6 +144,12 @@
                             <th>Total Expenses</th>
                             <th>Net</th>
                             <th>Ending Balance</th>
+                            {% if confidence %}
+                            {# Req 21: 80% confidence interval per month #}
+                            <th class="range-cell">Low ({{ confidence["level"] }}%)</th>
+                            <th class="range-cell">Typical</th>
+                            <th class="range-cell">High ({{ confidence["level"] }}%)</th>
+                            {% endif %}
                         </tr>
                     </thead>
                     <tbody>
@@ -161,11 +174,40 @@
                                     ${{ "%.2f"|format(m["end_balance"]) }}
                                 {% endif %}
                             </td>
+                            {% if confidence %}
+                            {% for value in [m["balance_low"], m["balance_typical"], m["balance_high"]] %}
+                            <td class="range-cell">
+                                {% if value < 0 %}<span style="color:red">{{ money(value) }}</span>{% else %}{{ money(value) }}{% endif %}
+                            </td>
+                            {% endfor %}
+                            {% endif %}
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
+
+            {% if confidence %}
+            <p class="confidence-summary">
+                <strong>{{ confidence["summary"] }}</strong>
+            </p>
+            <p class="muted">
+                <strong>What the range means:</strong>
+                we simulated {{ "{:,}".format(confidence["simulations"]) }} possible
+                futures, each built from random months of your own past income and
+                spending. In {{ confidence["in_ten"] }} out of 10 of them, the balance
+                at the end of the month landed between Low and High; 1 in 10 ended
+                lower and 1 in 10 ended higher. Typical is the middle result. The range
+                gets wider further out because every month adds more uncertainty.
+                Ending Balance is a single estimate that assumes an average month
+                every month, so it can differ from Typical.
+            </p>
+            {% else %}
+            <p class="muted">
+                Upload at least {{ min_history_months }} months of transactions to see
+                the 80% range of likely balances for each month.
+            </p>
+            {% endif %}
         </div>
 
         <div class="card">
