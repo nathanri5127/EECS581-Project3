@@ -53,6 +53,36 @@ def _future_labels(history, months):
     return labels
 
 
+def simulate_scenarios(history, months=6, n=10_000, seed=7):
+    """
+    Req 19.1 / 19.2: draw the simulated income and expenses.
+
+    For every simulated future (row) and every future month (column),
+    pick one past month at random and use its total income. Expenses are
+    drawn the same way but with their own random picks, so a good income
+    month in the past does not drag a cheap month along with it.
+
+    Every simulated value is a real past value, so $0-income months and
+    runs of slow months can show up, just like they did before.
+
+    Returns (income, expenses): two NumPy arrays of shape (n, months).
+    """
+    if months < 1 or n < 1:
+        raise ValueError("months and n must be positive.")
+    if not history:
+        raise ValueError("history must contain at least one month.")
+
+    income = np.array([float(m["income"]) for m in history])
+    expenses = np.array([float(m["expenses"]) for m in history])
+
+    rng = np.random.default_rng(seed)
+
+    # One row per simulated future, one column per future month.
+    simulated_income = rng.choice(income, size=(n, months))
+    simulated_expenses = rng.choice(expenses, size=(n, months))
+    return simulated_income, simulated_expenses
+
+
 def forecast_months(history, months=6, n=10_000, seed=7):
     """
     Simulate future months by resampling past monthly income and expenses.
@@ -94,14 +124,9 @@ def forecast_months(history, months=6, n=10_000, seed=7):
     if len(history) < MIN_HISTORY_MONTHS:
         return None
 
-    income = np.array([float(m["income"]) for m in history])
-    expenses = np.array([float(m["expenses"]) for m in history])
-
-    rng = np.random.default_rng(seed)
-
-    # One row per simulated future, one column per future month.
-    simulated_income = rng.choice(income, size=(n, months))
-    simulated_expenses = rng.choice(expenses, size=(n, months))
+    simulated_income, simulated_expenses = simulate_scenarios(
+        history, months=months, n=n, seed=seed
+    )
     monthly_net = simulated_income - simulated_expenses
 
     any_negative = (monthly_net < 0).any(axis=1)

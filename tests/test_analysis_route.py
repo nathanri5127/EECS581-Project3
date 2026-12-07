@@ -131,7 +131,11 @@ def test_forecast_shown_with_enough_history(client, make_user, login):
     assert "10000 simulated futures" in html
     # Every month nets +$1000, so the forecast is certain.
     assert "0%" in html
-    assert html.count("$6000.00") == 3
+    # $6000.00 (6 months x $1000) shows up 3 times in the summary table
+    # (bad / typical / good case) and 3 more times in the "After 6 months"
+    # row of the Month-by-Month Range table (low / typical / high, Req 21).
+    assert html.count("$6000.00") == 6
+    assert "After 6 months" in html
 
 ## The following tests are for the forecast charts, which are rendered as SVG.
 # They check for the presence of the chart elements and some of the text labels, but don't verify the exact SVG paths or coordinates.

@@ -102,7 +102,8 @@ def _empty(skipped, start_balance):
 
 
 def project_expenses_and_balance(
-    transactions, months=DEFAULT_MONTHS, monthly_income=None
+    transactions, months=DEFAULT_MONTHS, monthly_income=None,
+    starting_balance=None,
 ):
     """Project expenses and balance for the next `months` months.
 
@@ -110,13 +111,18 @@ def project_expenses_and_balance(
     .amount and .category (Transaction rows or simple test objects).
     `monthly_income` overrides the income assumption (a positive number);
     when None, the average monthly income of the history is used.
+    `starting_balance` (Req 19.3) overrides the balance the projection
+    starts from; when None, the net balance of all transactions (the
+    dashboard net balance) is used.
 
     Returns a dict:
       has_data                  False if no transaction had a readable date
       skipped                   rows ignored because the date was unreadable
       history_months            months between first and last transaction
       short_history             True when below MIN_HISTORY_MONTHS
-      starting_balance          net balance of all transactions
+      starting_balance          balance the projection starts from
+      default_starting_balance  net balance of all transactions
+      starting_balance_is_custom True when the caller passed one
       ending_balance            balance at the end of the projection
       months                    one dict per future month:
                                   label, year, month, income,
@@ -142,10 +148,16 @@ def project_expenses_and_balance(
     start_balance = round(
         sum(float(t.amount) for t in all_transactions), 2
     )
+    default_balance = start_balance
+    if starting_balance is not None:
+        start_balance = round(float(starting_balance), 2)
 
     df, skipped = transactions_to_frame(all_transactions)
     if df.empty:
-        return _empty(skipped, start_balance)
+        result = _empty(skipped, start_balance)
+        result["default_starting_balance"] = default_balance
+        result["starting_balance_is_custom"] = starting_balance is not None
+        return result
 
     df = df.copy()
     df["period"] = df["date"].dt.to_period("M")
@@ -252,6 +264,8 @@ def project_expenses_and_balance(
         "history_months": history_months,
         "short_history": history_months < MIN_HISTORY_MONTHS,
         "starting_balance": start_balance,
+        "default_starting_balance": default_balance,
+        "starting_balance_is_custom": starting_balance is not None,
         "ending_balance": round(balance, 2),
         "months": projected,
         "recurring_items": active,

@@ -28,6 +28,8 @@
         .charges { font-size: 0.85em; color: #64748b; text-align: left; }
         .range-cell { background: #f1f5f9; }
         .confidence-summary { font-size: 1.1em; margin-top: 16px; }
+        .balance-form { margin: 12px 0 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .balance-form input { padding: 6px 8px; width: 140px; }
     </style>
 </head>
 
@@ -64,6 +66,21 @@
 
         {% if projection["has_data"] %}
 
+        {# Req 19.3: starting balance, defaults to the dashboard net balance #}
+        <form method="get" action="{{ url_for('patterns.projection') }}" class="balance-form">
+            <label for="starting_balance">Starting Balance ($)</label>
+            <input type="text" inputmode="decimal" id="starting_balance" name="starting_balance"
+                   value="{{ '%.2f'|format(projection['starting_balance']) }}">
+            <button type="submit">Update Forecast</button>
+            {% if projection["starting_balance_is_custom"] %}
+            <a href="{{ url_for('patterns.projection') }}">Reset to dashboard balance
+                ({{ money(projection["default_starting_balance"]) }})</a>
+            {% endif %}
+        </form>
+        {% if balance_error %}
+        <div class="warning">{{ balance_error }} Using your dashboard balance instead.</div>
+        {% endif %}
+
         {% if projection["short_history"] %}
         <div class="notice">
             Your data covers only {{ projection["history_months"] }}
@@ -90,7 +107,7 @@
         <div class="summary-grid">
 
             <div class="summary-card">
-                <h3>Current Balance</h3>
+                <h3>{{ "Starting Balance" if projection["starting_balance_is_custom"] else "Current Balance" }}</h3>
                 <h2>
                     {% if projection["starting_balance"] < 0 %}-{% endif %}${{ "%.2f"|format(projection["starting_balance"]|abs) }}
                 </h2>

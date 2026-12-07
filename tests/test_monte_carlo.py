@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+import numpy as np
 import pytest
 
 from services.monte_carlo import MIN_HISTORY_MONTHS, forecast_months
@@ -84,3 +85,58 @@ def test_reports_run_settings():
     assert result["months"] == 4
     assert result["simulations"] == 500
     assert result["history_months"] == 5
+
+
+# ---- Req 19.1: Simulate Future Income Scenarios ---------------------------
+
+from services.monte_carlo import simulate_scenarios
+
+
+def test_simulated_income_only_uses_past_months():
+    """Req 19.1 #1: every simulated income is one of the real past incomes."""
+    history = [month(800, 500), month(1200, 700), month(3000, 900)]
+    income, expenses = simulate_scenarios(history, months=6, n=2_000)
+
+    assert income.shape == (2_000, 6)
+    assert set(income.flatten()) <= {800.0, 1200.0, 3000.0}
+    # With 12,000 draws, every past month should be picked at least once.
+    assert set(income.flatten()) == {800.0, 1200.0, 3000.0}
+    # Req 19.2 #1: same rule for expenses.
+    assert set(expenses.flatten()) == {500.0, 700.0, 900.0}
+
+
+def test_constant_income_is_the_same_in_every_simulation():
+    """Req 19.1 #2: same income every month -> same income every simulation."""
+    history = [month(2500, 400), month(2500, 900), month(2500, 1500)]
+    income, _ = simulate_scenarios(history, months=6, n=1_000)
+
+    assert (income == 2500.0).all()
+
+
+def test_zero_income_months_can_be_drawn():
+    """Req 19.1 #3: slow months with $0 income are part of the forecast."""
+    history = [month(0, 600), month(2000, 600), month(2000, 600)]
+    income, _ = simulate_scenarios(history, months=6, n=1_000)
+
+    assert (income == 0.0).any()
+    # About 1 in 3 draws should be the $0 month.
+    assert 0.25 < (income == 0.0).mean() < 0.42
+    # Several slow months in a row can happen too.
+    assert ((income[:, 0] == 0) & (income[:, 1] == 0)).any()
+
+
+def test_forecast_matches_the_simulated_scenarios():
+    """The forecast is built from exactly these draws (same seed)."""
+    history = [month(800, 500), month(1200, 700), month(3000, 900)]
+    income, expenses = simulate_scenarios(history, months=6, n=500, seed=3)
+    result = forecast_months(history, months=6, n=500, seed=3)
+
+    total = (income - expenses).sum(axis=1)
+    assert result["typical_total"] == round(float(np.median(total)), 2)
+
+
+def test_simulate_scenarios_rejects_bad_input():
+    with pytest.raises(ValueError):
+        simulate_scenarios([], months=6, n=10)
+    with pytest.raises(ValueError):
+        simulate_scenarios([month(1, 1)] * 3, months=0, n=10)
