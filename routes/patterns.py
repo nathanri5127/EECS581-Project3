@@ -21,6 +21,7 @@ from services.recurring_analysis import find_recurring_expenses
 from services.seasonal_analysis import analyze_seasonal_patterns
 from services.monte_carlo import MIN_HISTORY_MONTHS, forecast_months
 from services.monthly_analysis import analyze_monthly
+from services.scenarios import plan_scenarios
 from services.projection import (
     add_confidence_intervals,
     project_expenses_and_balance,
@@ -88,6 +89,20 @@ def projection():
         projection=projection,
         min_history_months=MIN_HISTORY_MONTHS,
         balance_error=balance_error,
+    )
+
+
+@patterns_bp.route("/analysis/scenarios")
+@login_required
+def scenarios():
+    """Sprint 4: best, average and worst case balance projections."""
+    transactions = Transaction.query.filter_by(user_id=current_user.id).all()
+    starting_balance, balance_error = _read_starting_balance(
+        request.args.get("starting_balance", "")
+    )
+    plan = plan_scenarios(transactions, starting_balance=starting_balance)
+    return render_template(
+        "scenarios.html", plan=plan, balance_error=balance_error
     )
 
 
