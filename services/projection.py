@@ -93,6 +93,8 @@ def _empty(skipped, start_balance):
         "baseline_monthly_expenses": 0.0,
         "monthly_income": 0.0,
         "income_is_assumed": True,
+        "income_history": [],
+        "other_spending_history": [],
         "lowest_balance": start_balance,
         "lowest_balance_label": None,
         "first_negative_label": None,
@@ -103,7 +105,7 @@ def _empty(skipped, start_balance):
 
 def project_expenses_and_balance(
     transactions, months=DEFAULT_MONTHS, monthly_income=None,
-    starting_balance=None,
+    starting_balance=None, baseline_monthly_expenses=None,
 ):
     """Project expenses and balance for the next `months` months.
 
@@ -114,8 +116,12 @@ def project_expenses_and_balance(
     `starting_balance` (Req 19.3) overrides the balance the projection
     starts from; when None, the net balance of all transactions (the
     dashboard net balance) is used.
+    `baseline_monthly_expenses` (Sprint 4 scenario planner) overrides the
+    average non-recurring spending per month; recurring charges are not
+    affected. When None, the history average is used.
 
-    Returns a dict:
+    Returns a dict (it also includes `income_history` and
+    `other_spending_history`: the real per-month series, oldest first):
       has_data                  False if no transaction had a readable date
       skipped                   rows ignored because the date was unreadable
       history_months            months between first and last transaction
@@ -192,14 +198,18 @@ def project_expenses_and_balance(
         .reindex(full_range, fill_value=0.0)
     )
     baseline = float(other_monthly.mean())
+    other_spending_history = [round(float(v), 2) for v in other_monthly]
+    if baseline_monthly_expenses is not None:
+        baseline = float(baseline_monthly_expenses)
 
     # --- income assumption ---------------------------------------------
     income_is_assumed = monthly_income is None
+    income_by_month = (
+        df[df["amount"] > 0].groupby("period")["amount"].sum()
+        .reindex(full_range, fill_value=0.0)
+    )
+    income_history = [round(float(v), 2) for v in income_by_month]
     if income_is_assumed:
-        income_by_month = (
-            df[df["amount"] > 0].groupby("period")["amount"].sum()
-            .reindex(full_range, fill_value=0.0)
-        )
         monthly_income = float(income_by_month.mean())
     monthly_income = float(monthly_income)
 
@@ -273,6 +283,8 @@ def project_expenses_and_balance(
         "baseline_monthly_expenses": round(baseline, 2),
         "monthly_income": round(monthly_income, 2),
         "income_is_assumed": income_is_assumed,
+        "income_history": income_history,
+        "other_spending_history": other_spending_history,
         "lowest_balance": lowest["end_balance"],
         "lowest_balance_label": lowest["label"],
         "first_negative_label": (

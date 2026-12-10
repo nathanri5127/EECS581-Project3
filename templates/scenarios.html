@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Scenario Planner - Runway Financial</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <style>
+        .muted { color: #64748b; }
+        .notice {
+            background: #fef9c3; color: #854d0e; border: 1px solid #eab308;
+            border-radius: 8px; padding: 12px; margin-bottom: 12px;
+        }
+        .warning {
+            background: #fee2e2; color: #991b1b; border: 1px solid #ef4444;
+            border-radius: 8px; padding: 12px; margin-bottom: 12px;
+        }
+        .table-scroll { overflow-x: auto; }
+        .balance-form { margin: 12px 0 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .balance-form input { padding: 6px 8px; width: 140px; }
+        .scenario-card { border-top: 6px solid var(--c); }
+        .chart-wrap { overflow-x: auto; }
+        .chart-wrap svg { width: 100%; max-width: 720px; height: auto; }
+        .legend { display: flex; gap: 18px; flex-wrap: wrap; margin: 8px 0; }
+        .legend span::before {
+            content: ""; display: inline-block; width: 18px; height: 4px;
+            background: var(--c); margin-right: 6px; vertical-align: middle;
+        }
+        .neg { color: red; }
+        .pos { color: green; }
+    </style>
+</head>
+
+<body>
+    <div class="navbar">
+        <strong>Runway Financial</strong>
+
+        <span style="float:right">
+
+            Welcome {{ current_user.username }}
+
+            |
+            <a href="{{ url_for('dashboard.dashboard') }}">Dashboard</a>
+            <a href="{{ url_for('analysis.monthly_analysis') }}">Monthly Analysis</a>
+            <a href="/analysis/recurring-seasonal">Spending Patterns</a>
+            <a href="/analysis/projection">Projections</a>
+            <a href="/analysis/scenarios">Scenarios</a>
+
+            |
+            <a href="/logout">Logout</a>
+
+        </span>
+    </div>
+
+    <div class="container">
+
+        <h1>Scenario Planner</h1>
+
+        {# Author: Claude Sonnet 5.5 supervised by Fabrizio Falcon #}
+
+        {% macro money(value) %}{% if value < 0 %}-{% endif %}${{ "{:,.2f}".format(value|abs) }}{% endmacro %}
+        {% macro signed(value) %}{% if value < 0 %}<span class="neg">{{ money(value) }}</span>{% else %}{{ money(value) }}{% endif %}{% endmacro %}
+
+        {% if plan["has_data"] %}
+
+        <p class="muted">
+            Three versions of your next 6 months. Recurring bills stay the same in
+            all three; only your income and everyday (non-recurring) spending change.
+        </p>
+
+        <form method="get" action="{{ url_for('patterns.scenarios') }}" class="balance-form">
+            <label for="starting_balance">Starting Balance ($)</label>
+            <input type="text" inputmode="decimal" id="starting_balance" name="starting_balance"
+                   value="{{ '%.2f'|format(plan['starting_balance']) }}">
+            <button type="submit">Update Scenarios</button>
+            {% if plan["starting_balance_is_custom"] %}
+            <a href="{{ url_for('patterns.scenarios') }}">Reset to dashboard balance
+                ({{ money(plan["default_starting_balance"]) }})</a>
+            {% endif %}
+        </form>
+        {% if balance_error %}
+        <div class="warning">{{ balance_error }} Using your dashboard balance instead.</div>
+        {% endif %}
+
+        {% if plan["short_history"] %}
+        <div class="notice">
+            Your data covers only {{ plan["history_months"] }}
+            month{{ "s" if plan["history_months"] != 1 else "" }}, which is too little to
+            tell a good month from a bad one. Best and worst case are simply 10% better
+            and 10% worse than average.
+        </div>
+        {% endif %}
+
+        {% if plan["skipped"] %}
+        <div class="notice">
+            {{ plan["skipped"] }} transaction{{ "s" if plan["skipped"] != 1 else "" }}
+            had an unreadable date and {{ "were" if plan["skipped"] != 1 else "was" }}
+            left out of the estimates.
+        </div>
+        {% endif %}
+
+        <div class="summary-grid">
+            {% for s in plan["scenarios"] %}
+            <div class="summary-card scenario-card" style="--c: {{ s['color'] }}">
+                <h3>{{ s["label"] }}</h3>
+                <h2>{{ signed(s["ending_balance"]) }}</h2>
+                <p class="muted">balance after {{ s["months"]|length }} months</p>
+                {% if s["key"] != "average" %}
+                <p class="muted">{{ signed(s["difference_vs_average"]) }} vs average</p>
+                {% endif %}
+                {% if s["first_negative_label"] %}
+                <p class="neg">Goes below $0 in {{ s["first_negative_label"] }}</p>
+                {% else %}
+                <p class="pos">Stays above $0</p>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="card" style="margin-top: 25px;">
+            <h2>Balance Over Time</h2>
+            {% set c = plan["chart"] %}
+            <div class="legend">
+                {% for s in plan["scenarios"] %}
+                <span style="--c: {{ s['color'] }}">{{ s["label"] }}</span>
+                {% endfor %}
+            </div>
+            <div class="chart-wrap">
+                <svg viewBox="0 0 {{ c['width'] }} {{ c['height'] }}" role="img"
+                     aria-label="Projected balance for the best, average and worst case">
+                    {% for t in c["ticks"] %}
+                    <line x1="{{ c['plot_left'] }}" x2="{{ c['plot_right'] }}" y1="{{ t['y'] }}" y2="{{ t['y'] }}" stroke="#e2e8f0"/>
+                    <text x="{{ c['plot_left'] - 8 }}" y="{{ t['y'] + 4 }}" text-anchor="end" font-size="11" fill="#64748b">{{ t["label"] }}</text>
+                    {% endfor %}
+                    <line x1="{{ c['plot_left'] }}" x2="{{ c['plot_right'] }}" y1="{{ c['zero_y'] }}" y2="{{ c['zero_y'] }}" stroke="#94a3b8" stroke-dasharray="4 3"/>
+                    {% for l in c["x_labels"] %}
+                    <text x="{{ l['x'] }}" y="{{ c['plot_bottom'] + 18 }}" text-anchor="middle" font-size="11" fill="#64748b">{{ l["label"] }}</text>
+                    {% endfor %}
+                    {% for line in c["lines"] %}
+                    <path d="{{ line['path'] }}" fill="none" stroke="{{ line['color'] }}" stroke-width="2.5"/>
+                    {% for p in line["points"] %}
+                    <circle cx="{{ p['x'] }}" cy="{{ p['y'] }}" r="4" fill="{{ line['color'] }}"><title>{{ p["tooltip"] }}</title></circle>
+                    {% endfor %}
+                    {% endfor %}
+                </svg>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>What Each Case Assumes</h2>
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Case</th>
+                            <th>Income / Month</th>
+                            <th>Everyday Spending / Month</th>
+                            <th>Recurring Bills / Month</th>
+                            <th>Lowest Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in plan["scenarios"] %}
+                        <tr>
+                            <td>{{ s["label"] }}</td>
+                            <td><span class="pos">{{ money(s["income"]) }}</span></td>
+                            <td>-{{ money(s["other_spending"]) }}</td>
+                            <td>-{{ money(s["recurring_monthly"]) }}</td>
+                            <td>{{ signed(s["lowest_balance"]) }}<br><span class="muted">{{ s["lowest_balance_label"] }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="muted">
+                {% if plan["basis"] == "history" %}
+                Best case uses your income in a strong month (the 90th percentile of your
+                past months) and your spending in a frugal month (the 10th percentile).
+                Worst case is the reverse: a weak income month and a heavy spending month.
+                Average uses your monthly averages, the same as the Projections page.
+                {% else %}
+                With under 3 months of history, best and worst case are 10% above and
+                below the average.
+                {% endif %}
+            </p>
+            {% if plan["scenarios"][0]["ending_balance"] == plan["scenarios"][2]["ending_balance"] %}
+            <p class="muted">
+                All three cases match because your income and spending have been
+                identical every month so far.
+            </p>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>Month by Month Balance</h2>
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            {% for s in plan["scenarios"] %}
+                            <th>{{ s["label"] }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for i in range(plan["scenarios"][0]["months"]|length) %}
+                        <tr>
+                            <td>{{ plan["scenarios"][0]["months"][i]["label"] }}</td>
+                            {% for s in plan["scenarios"] %}
+                            <td>{{ signed(s["months"][i]["end_balance"]) }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        {% else %}
+
+        <div class="card">
+            <p>
+                No transactions to plan with yet. Upload your transactions on the
+                dashboard to compare best, average and worst case scenarios.
+            </p>
+        </div>
+
+        {% endif %}
+
+    </div>
+</body>
+</html>
