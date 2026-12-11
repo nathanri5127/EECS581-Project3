@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Recurring and Seasonal Patterns | Runway Financial</title>
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -43,17 +44,7 @@
 </head>
 
 <body>
-    <div class="navbar">
-        <strong>Runway Financial</strong>
-
-        <span style="float:right">
-            Welcome {{ current_user.username }}
-            |
-            <a href="/dashboard">Dashboard</a>
-            |
-            <a href="/logout">Logout</a>
-        </span>
-    </div>
+    {% include "_navbar.html" %}
 
     <div class="container">
 
