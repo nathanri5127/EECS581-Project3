@@ -1,0 +1,39 @@
+{#
+    Name: _navbar.html
+    Description: Shared navigation bar for every logged-in page. Pages add it with
+        {% include "_navbar.html" %} so the links are the same everywhere.
+        On wide screens the links sit in one row. On phones (under 760px wide)
+        they fold behind a Menu button.
+    Programmer: Cyn Tran (with Claude Opus 5.5)
+    Date created: 12/9/2026
+    Revisions: none
+    Preconditions: a user is logged in (current_user is set) and the page links
+        static/css/style.css, which holds the .navbar styles.
+    Postconditions: the page shows the navbar, with the current page's link highlighted.
+    Errors: none. A page that is not in the list just shows no highlighted link.
+#}
+<nav class="navbar">
+    <a class="navbar-brand" href="{{ url_for('dashboard.dashboard') }}">Runway Financial</a>
+
+    {# Menu button for phones. The hidden checkbox remembers whether the menu
+       is open, so the menu works without JavaScript. #}
+    <input type="checkbox" id="nav-toggle" class="nav-toggle">
+    <label for="nav-toggle" class="nav-toggle-label">&#9776; Menu</label>
+
+    <div class="nav-links">
+        {# "active" highlights the link for the page being viewed. #}
+        <a href="{{ url_for('dashboard.dashboard') }}"
+           class="{{ 'active' if request.path == url_for('dashboard.dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('analysis.monthly_analysis') }}"
+           class="{{ 'active' if request.path == url_for('analysis.monthly_analysis') }}">Monthly Analysis</a>
+        <a href="{{ url_for('patterns.patterns') }}"
+           class="{{ 'active' if request.path == url_for('patterns.patterns') }}">Spending Patterns</a>
+        <a href="{{ url_for('patterns.projection') }}"
+           class="{{ 'active' if request.path == url_for('patterns.projection') }}">Projections</a>
+        <a href="{{ url_for('patterns.scenarios') }}"
+           class="{{ 'active' if request.path == url_for('patterns.scenarios') }}">Scenarios</a>
+
+        <span class="nav-user">{{ current_user.username }}</span>
+        <a href="{{ url_for('auth.logout') }}" class="nav-logout">Logout</a>
+    </div>
+</nav>
