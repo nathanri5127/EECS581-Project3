@@ -8,27 +8,7 @@
 </head>
 
 <body>
-    <div class="navbar">
-        <strong>Runway Financial</strong>
-
-        <span style="float:right">
-
-            Welcome {{ current_user.username }}
-
-            |
-            <a href="{{ url_for('dashboard.dashboard') }}">Dashboard</a>
-            <a href="{{ url_for('analysis.monthly_analysis') }}">Monthly Analysis</a>
-            <a href="/analysis/recurring-seasonal">Spending Patterns</a>
-            <a href="/analysis/projection">Projections</a>
-            <a href="/analysis/scenarios">Scenarios</a>
-            <a href="{{ url_for('goals.goals') }}">Goals</a>
-
-            |
-            <a href="/logout">Logout</a>
-
-        </span>
-
-    </div>
+    {% include "_navbar.html" %}
 
     <div class="container">
 
