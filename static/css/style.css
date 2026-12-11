@@ -221,3 +221,45 @@ td {
 .legend-band { background: rgba(37, 99, 235, 0.18); border: 1px solid rgba(37, 99, 235, 0.4); }
 .legend-positive { background: #16a34a; }
 .legend-negative { background: #dc2626; }
+
+/* Savings goals page (Req 30 / 30.1) - Maxwell Phachanla */
+.goal-progress {
+    background-color: #e5e7eb;
+    border-radius: 6px;
+    height: 10px;
+    overflow: hidden;
+    margin-bottom: 4px;
+}
+
+.goal-progress-bar {
+    background-color: #2563eb;
+    height: 100%;
+}
+
+.goal-status {
+    font-weight: bold;
+    padding: 4px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+
+.goal-status-complete { background-color: #dcfce7; color: #166534; }
+.goal-status-on-track { background-color: #dbeafe; color: #1e40af; }
+.goal-status-at-risk { background-color: #fef3c7; color: #92400e; }
+.goal-status-overdue { background-color: #fee2e2; color: #991b1b; }
+.goal-status-no-forecast { background-color: #f3f4f6; color: #4b5563; }
+
+.goal-actions form {
+    display: inline;
+}
+
+.goal-delete {
+    width: auto;
+    padding: 6px 12px;
+    margin: 0 0 0 10px;
+    background-color: #dc2626;
+}
+
+.goal-delete:hover {
+    background-color: #b91c1c;
+}
