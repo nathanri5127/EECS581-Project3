@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Goals - Runway Financial</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+    {% include "_navbar.html" %}
+
+    <div class="container">
+
+        <h1>Savings Goals</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="flash-message {{ category }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {# Goal list with progress (Req 30.1) #}
+        <div class="card">
+
+            <h2>Your Goals</h2>
+
+            {% if rows %}
+
+                <table>
+
+                    <thead>
+                        <tr>
+                            <th>Goal</th>
+                            <th>Saved / Target</th>
+                            <th>Progress</th>
+                            <th>Target Date</th>
+                            <th>Needed per Month</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                    {% for row in rows %}
+                        {% set goal = row.goal %}
+                        {% set p = row.progress %}
+                        <tr id="goal-{{ goal.id }}">
+
+                            <td>{{ goal.name }}</td>
+
+                            <td>
+                                ${{ "%.2f"|format(goal.saved_amount) }}
+                                / ${{ "%.2f"|format(goal.target_amount) }}
+                            </td>
+
+                            <td>
+                                <div class="goal-progress" title="{{ p.percent }}%">
+                                    <div class="goal-progress-bar" style="width: {{ p.percent }}%"></div>
+                                </div>
+                                {{ p.percent }}%
+                            </td>
+
+                            <td>{{ goal.target_date.strftime("%b %d, %Y") }}</td>
+
+                            <td>
+                                {% if p.needed_per_month is not none %}
+                                    ${{ "%.2f"|format(p.needed_per_month) }}
+                                    <br><small>{{ p.months_left }} month{{ "s" if p.months_left != 1 }} left</small>
+                                {% else %}
+                                    &mdash;
+                                {% endif %}
+                            </td>
+
+                            <td>
+                                <span class="goal-status goal-status-{{ p.status|lower|replace(' ', '-') }}">
+                                    {{ p.status }}
+                                </span>
+                            </td>
+
+                            <td class="goal-actions">
+                                <a href="{{ url_for('goals.edit_goal', goal_id=goal.id) }}">Edit</a>
+                                <form
+                                    action="{{ url_for('goals.delete_goal', goal_id=goal.id) }}"
+                                    method="POST"
+                                    onsubmit="return confirm('Delete this goal?');"
+                                >
+                                    <button type="submit" class="goal-delete">Delete</button>
+                                </form>
+                            </td>
+
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+
+                </table>
+
+                <p>
+                    {% if monthly_net is not none %}
+                        On track means your typical monthly net from the forecast
+                        (${{ "%.2f"|format(monthly_net) }}) covers the amount needed
+                        per month. Each goal is checked on its own.
+                    {% else %}
+                        At least {{ min_history_months }} months of transactions are
+                        needed to say whether a goal is on track.
+                    {% endif %}
+                </p>
+
+            {% else %}
+
+                <p>You don't have any goals yet. Add one below.</p>
+
+            {% endif %}
+
+        </div>
+
+        {# Add / edit form (Req 30) #}
+        <div class="card" id="goal-form">
+
+            {% if editing %}
+                <h2>Edit Goal</h2>
+                {% set action = url_for('goals.update_goal', goal_id=editing.id) %}
+            {% else %}
+                <h2>Add a Goal</h2>
+                {% set action = url_for('goals.create_goal') %}
+            {% endif %}
+
+            <form action="{{ action }}" method="POST">
+
+                <label for="name">Goal name</label>
+                <input
+                    type="text"
+                    id="name"
+                    name="name"
+                    maxlength="100"
+                    placeholder="New laptop"
+                    value="{{ form.get('name', '') }}"
+                    required
+                >
+
+                <label for="target_amount">Target amount ($)</label>
+                <input
+                    type="number"
+                    id="target_amount"
+                    name="target_amount"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="1500.00"
+                    value="{{ form.get('target_amount', '') }}"
+                    required
+                >
+
+                <label for="saved_amount">Saved so far ($)</label>
+                <input
+                    type="number"
+                    id="saved_amount"
+                    name="saved_amount"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value="{{ form.get('saved_amount', '') }}"
+                >
+
+                <label for="target_date">Target date</label>
+                <input
+                    type="date"
+                    id="target_date"
+                    name="target_date"
+                    value="{{ form.get('target_date', '') }}"
+                    required
+                >
+
+                <button type="submit">
+                    {{ "Save Changes" if editing else "Add Goal" }}
+                </button>
+
+            </form>
+
+            {% if editing %}
+                <a href="{{ url_for('goals.goals') }}">Cancel</a>
+            {% endif %}
+
+        </div>
+
+    </div>
+</body>
+</html>

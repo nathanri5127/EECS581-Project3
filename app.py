@@ -27,6 +27,7 @@ from routes.dashboard import dashboard_bp
 from routes.patterns import patterns_bp # added by Fabrizio Falcon
 from routes.upload import upload_bp
 from routes.analysis import analysis_bp
+from routes.goals import goals_bp # Req 30 - Maxwell Phachanla
 
 app = Flask(__name__)
 
@@ -52,6 +53,8 @@ app.register_blueprint(patterns_bp)
 app.register_blueprint(upload_bp)
 
 app.register_blueprint(analysis_bp)
+
+app.register_blueprint(goals_bp)
 
 from flask_login import LoginManager
 login_manager = LoginManager()
