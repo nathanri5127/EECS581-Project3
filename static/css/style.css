@@ -24,8 +24,10 @@ h1, h2 {
 }
 
 input,
+select,
 button {
     width: 100%;
+    font-size: 16px;  /* 16px stops iPhones from zooming in when a field is tapped */
     padding: 12px;
     margin-top: 5px;
     margin-bottom: 15px;
@@ -66,6 +68,7 @@ td {
     display: flex;
     gap: 20px;
     flex-wrap: wrap;
+    margin-bottom: 25px;
 }
 
 .summary-card {
@@ -77,16 +80,61 @@ td {
     text-align: center;
 }
 
+/* ---------------------------------------------------------------
+   Navigation bar (templates/_navbar.html)
+   Programmer: Cyn Tran (with Claude Opus 5.5), 12/9/2026
+   Flexbox puts the brand on the left and the links on the right.
+   --------------------------------------------------------------- */
 .navbar {
     background: #1e293b;
     color: white;
-    padding: 16px;
+    padding: 10px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }
 
-.navbar a {
+.navbar-brand {
+    color: white;
+    font-weight: bold;
+    font-size: 1.1em;
+    text-decoration: none;
+    margin-right: auto;   /* pushes everything else to the right */
+}
+
+.nav-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.nav-links a {
     color: white;
     text-decoration: none;
-    margin-left: 15px;
+    padding: 10px 12px;
+    border-radius: 8px;
+}
+
+.nav-links a:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+/* The page being viewed */
+.nav-links a.active {
+    background: #2563eb;
+}
+
+.nav-user {
+    color: #cbd5e1;
+    padding: 0 8px 0 16px;
+}
+
+/* Menu button: hidden on wide screens, shown on phones (see media query) */
+.nav-toggle,
+.nav-toggle-label {
+    display: none;
 }
 
 .flash-message {
@@ -262,4 +310,122 @@ td {
 
 .goal-delete:hover {
     background-color: #b91c1c;
+}
+/* Category dropdown inside the transactions table: no extra spacing */
+.category-form select {
+    margin: 0;
+    padding: 8px;
+}
+
+/* ---------------------------------------------------------------
+   Mobile-responsive layout (Requirement 33)
+   Programmer: Cyn Tran (with Claude Opus 5.5), 12/9/2026
+   These rules only apply when the screen is narrower than the
+   width in each @media line, so the desktop layout is unchanged.
+   --------------------------------------------------------------- */
+
+/* Pictures and charts never grow wider than the screen */
+img,
+svg {
+    max-width: 100%;
+}
+
+/* Tablets and phones: fold the navbar links behind the Menu button */
+@media (max-width: 760px) {
+    .nav-toggle-label {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 8px;
+        cursor: pointer;
+    }
+
+    /* Links are hidden until the menu is opened */
+    .nav-links {
+        display: none;
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    /* Ticking the hidden checkbox (by tapping Menu) shows the links */
+    .nav-toggle:checked ~ .nav-links {
+        display: flex;
+    }
+
+    .nav-links a {
+        min-height: 44px;   /* big enough to tap with a finger */
+        display: flex;
+        align-items: center;
+    }
+
+    .nav-user {
+        padding: 10px 12px;
+    }
+}
+
+/* Phones */
+@media (max-width: 640px) {
+    .container {
+        width: auto;
+        margin: 16px;
+    }
+
+    .card {
+        padding: 16px;
+        border-radius: 10px;
+    }
+
+    h1 {
+        font-size: 1.5em;
+    }
+
+    /* Summary cards stack in one column */
+    .summary-card {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    /* Summary cards are shorter on phones */
+    .summary-card {
+        padding: 10px;
+    }
+
+    /* Tables: smaller text so more columns fit. A table that is still
+       too wide scrolls sideways inside its card instead of stretching
+       the whole page. */
+    table {
+        display: block;
+        overflow-x: auto;
+        font-size: 14px;
+    }
+
+    th,
+    td {
+        padding: 8px 6px;
+    }
+
+    .category-form select {
+        font-size: 14px;
+        padding: 6px 4px;
+    }
+
+    /* Every button, field and dropdown is at least 44px tall */
+    input,
+    select,
+    button {
+        min-height: 44px;
+    }
+
+    /* Starting balance forms (Projections, Scenarios) use the full width */
+    .balance-form input,
+    .balance-form button {
+        width: 100%;
+    }
+
+    .chart-legend {
+        gap: 10px;
+    }
 }
