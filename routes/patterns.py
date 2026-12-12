@@ -24,6 +24,7 @@ from services.monthly_analysis import analyze_monthly
 from services.scenarios import plan_scenarios
 from services.projection import (
     add_confidence_intervals,
+    add_shortage_warning,
     project_expenses_and_balance,
 )
 
@@ -73,16 +74,20 @@ def projection():
         transactions, starting_balance=starting_balance
     )
 
-    # Req 21: 80% range for each month, from the Monte Carlo simulation
-    # over the same months. forecast_months returns None (no range shown)
-    # when there are fewer than MIN_HISTORY_MONTHS months of history.
+    # Req 21 and Req 25: the 80% range and the shortage risk both come
+    # from the Monte Carlo simulation over the same months, starting from
+    # the same balance as the table. forecast_months returns None (no
+    # range, risk or warning shown) when there are fewer than
+    # MIN_HISTORY_MONTHS months of history.
     forecast = None
     if projection["has_data"]:
         forecast = forecast_months(
             analyze_monthly(transactions)["months"],
             months=len(projection["months"]),
+            starting_balance=projection["starting_balance"],
         )
     add_confidence_intervals(projection, forecast)
+    add_shortage_warning(projection, forecast)
 
     return render_template(
         "projection.html",

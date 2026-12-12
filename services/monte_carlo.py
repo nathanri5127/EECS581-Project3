@@ -83,7 +83,8 @@ def simulate_scenarios(history, months=6, n=10_000, seed=7):
     return simulated_income, simulated_expenses
 
 
-def forecast_months(history, months=6, n=10_000, seed=7):
+def forecast_months(history, months=6, n=10_000, seed=7,
+                    starting_balance=None):
     """
     Simulate future months by resampling past monthly income and expenses.
 
@@ -104,6 +105,14 @@ def forecast_months(history, months=6, n=10_000, seed=7):
         bad_case_total:           10th percentile total net
         good_case_total:          90th percentile total net
         confidence_level:         width of the intervals, in percent (80)
+        shortage_probability:     Req 25, only when starting_balance is
+                                  given: share of simulated futures whose
+                                  balance (starting_balance + running net)
+                                  is below $0 at the end of any month.
+                                  None when starting_balance isn't given.
+        shortage_by_month:        Req 25, one share per future month: how
+                                  many futures are below $0 at the end of
+                                  that month (None without a balance)
         intervals:                one dict per future month with
                                   month (1 = next month) and low, median,
                                   high: the 10th, 50th, and 90th
@@ -186,4 +195,25 @@ def forecast_months(history, months=6, n=10_000, seed=7):
         "good_case_total": round(float(np.percentile(total_net, HIGH_PERCENTILE)), 2),
         "confidence_level": CONFIDENCE_LEVEL,
         "intervals": intervals,
+        **_shortage(running_net, starting_balance),
+    }
+
+
+def _shortage(running_net, starting_balance):
+    """Req 25: how often the balance goes below $0.
+
+    Each simulated future's balance at the end of a month is the starting
+    balance plus its running net. A future counts as a shortage if that
+    balance is below $0 (exactly $0 is not a shortage) in at least one
+    month. These need the individual futures, which is why they're worked
+    out here instead of from the percentiles.
+    """
+    if starting_balance is None:
+        return {"shortage_probability": None, "shortage_by_month": None}
+    below_zero = (float(starting_balance) + running_net) < 0
+    return {
+        "shortage_probability": round(float(below_zero.any(axis=1).mean()), 4),
+        "shortage_by_month": [
+            round(float(share), 4) for share in below_zero.mean(axis=0)
+        ],
     }

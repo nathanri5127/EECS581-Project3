@@ -31,6 +31,13 @@
         .confidence-summary { font-size: 1.1em; margin-top: 16px; }
         .balance-form { margin: 12px 0 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
         .balance-form input { padding: 6px 8px; width: 140px; }
+        /* Req 25: shortage warning colors */
+        .shortage-warning { border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+        .shortage-warning p { margin: 6px 0 0; }
+        .shortage-high { background: #fee2e2; color: #991b1b; border: 2px solid #dc2626; }
+        .shortage-some { background: #fef9c3; color: #854d0e; border: 2px solid #eab308; }
+        .risk-high { color: #dc2626; }
+        .risk-some { color: #a16207; }
     </style>
 </head>
 
@@ -47,6 +54,7 @@
         {% macro money(value) %}{% if value < 0 %}-{% endif %}${{ "%.2f"|format(value|abs) }}{% endmacro %}
 
         {% set confidence = projection["confidence"] %}
+        {% set shortage = projection["shortage"] %}
 
         {% if projection["has_data"] %}
 
@@ -81,10 +89,26 @@
         </div>
         {% endif %}
 
-        {% if projection["first_negative_label"] %}
-        <div class="warning">
-            At this pace your balance goes below zero in
-            <strong>{{ projection["first_negative_label"] }}</strong>.
+        {# Req 25: predicted cash-shortage warning. Shown only with a
+           Monte Carlo forecast (enough history) and a risk of 20% or more. #}
+        {% if shortage and shortage["level"] %}
+        <div class="shortage-warning shortage-{{ shortage['level'] }}" role="alert">
+            <strong>{{ shortage["message"] }}</strong>
+            <p>
+                In {{ shortage["percent"] }}% of {{ "{:,}".format(shortage["simulations"]) }}
+                simulated futures, your balance drops below $0 at least once in the
+                next {{ projection["months"]|length }} months.
+                {% if shortage["first_bad_month"] %}
+                In a bad case (the worst 1 in 10 futures), it first goes below $0 in
+                <strong>{{ shortage["first_bad_month"] }}</strong>
+                ({{ money(shortage["bad_case_balance"]) }}).
+                {% elif shortage["watch_month"] %}
+                The month most likely to dip below $0 is
+                <strong>{{ shortage["watch_month"] }}</strong>
+                ({{ shortage["watch_month_percent"] }}% of futures).
+                {% endif %}
+            </p>
+            <p>Try a higher starting balance above to see how the risk changes.</p>
         </div>
         {% endif %}
 
@@ -108,6 +132,14 @@
                 <h3>Projected Expenses Per Month</h3>
                 <h2>-${{ "%.2f"|format(projection["average_monthly_expenses"]) }}</h2>
             </div>
+
+            {% if shortage %}
+            <div class="summary-card">
+                <h3>Shortage Risk</h3>
+                <h2 class="{{ 'risk-' ~ shortage['level'] if shortage['level'] }}">{{ shortage["percent"] }}%</h2>
+                <p class="muted">chance your balance goes below $0</p>
+            </div>
+            {% endif %}
 
             <div class="summary-card">
                 <h3>Lowest Balance</h3>

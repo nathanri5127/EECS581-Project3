@@ -10,6 +10,7 @@ from services.monte_carlo import forecast_months
 from services.monthly_analysis import analyze_monthly
 from services.projection import (
     add_confidence_intervals,
+    add_shortage_warning,
     project_expenses_and_balance,
 )
 
@@ -278,6 +279,114 @@ def test_mismatched_months_are_rejected():
         add_confidence_intervals(projection, forecast)
 
 
+# ---- Req 25: predicted cash-shortage warnings (TC-WARN-1, TC-WARN-2) -----
+# added by Claude Opus 5.5 on 12/12/26
+def with_shortage(rows, starting_balance=None, months=6):
+    """Projection plus range and shortage, the same way the route does."""
+    projection = project_expenses_and_balance(
+        rows, months=months, starting_balance=starting_balance
+    )
+    forecast = forecast_months(
+        analyze_monthly(rows)["months"], months=months,
+        starting_balance=projection["starting_balance"],
+    )
+    add_confidence_intervals(projection, forecast)
+    return add_shortage_warning(projection, forecast)
+
+
+def fake_forecast(projection, risk, lows=None, by_month=None):
+    """A forecast dict with a chosen shortage risk."""
+    count = len(projection["months"])
+    lows = lows or [0.0] * count
+    return {
+        "simulations": 10_000,
+        "shortage_probability": risk,
+        "shortage_by_month": by_month or [risk] * count,
+        "bands": [{"cumulative_low": low} for low in lows],
+    }
+
+
+@pytest.mark.parametrize("risk, percent, level, message", [
+    (1.0, 100, "high", "High risk of running out of money"),
+    (0.5, 50, "high", "High risk of running out of money"),
+    (0.49, 49, "some", "Some risk of running out of money"),
+    (0.2, 20, "some", "Some risk of running out of money"),
+    (0.19, 19, None, None),
+    (0.0, 0, None, None),
+])
+def test_warning_follows_the_risk_table(risk, percent, level, message):
+    projection = project_expenses_and_balance(history())
+    result = add_shortage_warning(projection, fake_forecast(projection, risk))
+    shortage = result["shortage"]
+    assert shortage["percent"] == percent
+    assert shortage["level"] == level
+    assert shortage["message"] == message
+
+
+def test_warning_names_first_month_with_bad_case_below_zero():
+    projection = project_expenses_and_balance(
+        history(), starting_balance=100)
+    # Bad-case running net: the balance is 100 - 50 = 50, then -50, ...
+    lows = [-50, -150, -250, -300, -300, -300]
+    result = add_shortage_warning(
+        projection, fake_forecast(projection, 0.6, lows=lows))
+    assert result["shortage"]["first_bad_month"] == "August 2026"
+    assert result["shortage"]["bad_case_balance"] == -50
+    assert result["shortage"]["watch_month"] is None
+
+
+def test_first_bad_month_matches_the_table_low_column():
+    rows = varied_history()
+    result = with_shortage(rows, starting_balance=200)
+    shortage = result["shortage"]
+    assert shortage["first_bad_month"] is not None
+    first_low = next(m for m in result["months"] if m["balance_low"] < 0)
+    assert shortage["first_bad_month"] == first_low["label"]
+    assert shortage["bad_case_balance"] == first_low["balance_low"]
+
+
+def test_spread_out_risk_names_the_riskiest_month():
+    projection = project_expenses_and_balance(history())
+    by_month = [0.02, 0.05, 0.09, 0.08, 0.07, 0.06]
+    result = add_shortage_warning(
+        projection, fake_forecast(projection, 0.3, by_month=by_month))
+    shortage = result["shortage"]
+    assert shortage["first_bad_month"] is None
+    assert shortage["watch_month"] == "September 2026"
+    assert shortage["watch_month_percent"] == 9
+
+
+def test_raising_starting_balance_lowers_risk_and_updates_warning():
+    rows = varied_history()
+    risky = with_shortage(rows, starting_balance=0)["shortage"]
+    safe = with_shortage(rows, starting_balance=50_000)["shortage"]
+    assert risky["level"] == "high"
+    assert safe["percent"] < risky["percent"]
+    assert safe["percent"] == 0
+    assert safe["level"] is None and safe["message"] is None
+
+
+def test_constant_deficit_is_certain_shortage():
+    rows = [tx(date(2026, m, 1), "Rent", -1500) for m in range(1, 5)]
+    rows += [tx(date(2026, m, 15), "Paycheck", 1000) for m in range(1, 5)]
+    shortage = with_shortage(rows, starting_balance=1000)["shortage"]
+    assert shortage["percent"] == 100
+    assert shortage["first_bad_month"] == "July 2026"  # 1000-500-500-500
+
+
+def test_no_risk_or_warning_without_enough_history():
+    rows = [tx(date(2026, 1, 15), "Paycheck", 1000)]
+    projection = project_expenses_and_balance(rows)
+    assert add_shortage_warning(projection, None)["shortage"] is None
+
+
+def test_no_risk_when_forecast_has_no_starting_balance():
+    rows = varied_history()
+    projection = project_expenses_and_balance(rows)
+    forecast = forecast_months(analyze_monthly(rows)["months"])
+    assert add_shortage_warning(projection, forecast)["shortage"] is None
+
+
 # ---- route tests (use the shared fixtures in conftest.py) ---------------
 
 def add_transactions(user, rows):
@@ -447,3 +556,57 @@ def test_route_ignores_bad_starting_balance(client, make_user, login):
     ).get_data(as_text=True)
     assert "Starting balance must be a number" in html
     assert 'value="11910.00"' in html
+
+
+def deficit_rows():
+    """Jan-Jun 2026: earn $1000, pay $1500 rent, every month."""
+    return [
+        (f"2026-{m:02d}-{d:02d}", name, amount)
+        for m in range(1, 7)
+        for d, name, amount in [(15, "Paycheck", 1000), (1, "Rent", -1500)]
+    ]
+
+
+def test_route_shows_red_shortage_warning(client, make_user, login):
+    alice = make_user("alice")
+    add_transactions(alice, deficit_rows())
+    login(alice)
+
+    html = client.get("/analysis/projection").get_data(as_text=True)
+
+    assert "Shortage Risk" in html
+    assert ">100%</h2>" in html
+    assert "shortage-high" in html
+    assert "High risk of running out of money" in html
+    # Starts at 6 * -500 = -3000, so July is already below $0.
+    assert "it first goes below $0 in" in html
+    assert "<strong>July 2026</strong>" in html
+
+
+def test_route_warning_updates_with_starting_balance(client, make_user, login):
+    alice = make_user("alice")
+    add_transactions(alice, deficit_rows())
+    login(alice)
+
+    html = client.get(
+        "/analysis/projection?starting_balance=100000"
+    ).get_data(as_text=True)
+
+    assert "Shortage Risk" in html
+    assert ">0%</h2>" in html
+    assert "running out of money" not in html
+
+
+def test_route_no_shortage_risk_with_short_history(client, make_user, login):
+    alice = make_user("alice")
+    add_transactions(alice, [
+        ("2026-10-01", "Paycheck", 1000),
+        ("2026-10-02", "Rent", -5000),
+    ])
+    login(alice)
+
+    html = client.get("/analysis/projection").get_data(as_text=True)
+
+    assert "Shortage Risk" not in html
+    assert "running out of money" not in html
+    assert "goes below zero" not in html

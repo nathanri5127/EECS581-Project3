@@ -140,3 +140,39 @@ def test_simulate_scenarios_rejects_bad_input():
         simulate_scenarios([], months=6, n=10)
     with pytest.raises(ValueError):
         simulate_scenarios([month(1, 1)] * 3, months=0, n=10)
+
+
+# ---- Req 25: shortage probability ----------------------------------------
+# added by Claude Opus 5.5 on 12/12/26, verified by Aidan
+def test_no_shortage_numbers_without_a_starting_balance():
+    result = forecast_months([month(1000, 1500)] * 3)
+    assert result["shortage_probability"] is None
+    assert result["shortage_by_month"] is None
+
+
+def test_shortage_counts_months_below_zero_not_at_zero():
+    # Start at $1000 and lose $500 a month: $500, $0, -$500, ...
+    result = forecast_months([month(1000, 1500)] * 3, starting_balance=1000)
+    assert result["shortage_by_month"] == [0, 0, 1, 1, 1, 1]
+    assert result["shortage_probability"] == 1
+
+
+def test_no_shortage_when_balance_stays_positive():
+    result = forecast_months([month(1000, 1500)] * 3, starting_balance=3000)
+    assert result["shortage_probability"] == 0
+
+
+def test_shortage_probability_matches_theory():
+    # From $0 the balance moves +50 or -50 with equal chance each month. It
+    # stays at or above $0 for all 6 months with p = C(6,3) / 2**6 = 0.3125.
+    history = [month(100, 50), month(100, 150), month(100, 50), month(100, 150)]
+    result = forecast_months(history, starting_balance=0)
+    assert result["shortage_probability"] == pytest.approx(0.6875, abs=0.01)
+
+
+def test_higher_starting_balance_lowers_shortage_probability():
+    history = [month(3000, 2500), month(800, 2600), month(4000, 1800),
+               month(0, 1200)]
+    low = forecast_months(history, starting_balance=500)
+    high = forecast_months(history, starting_balance=3000)
+    assert high["shortage_probability"] < low["shortage_probability"]

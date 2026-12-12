@@ -29,6 +29,9 @@ How it works:
 The projection starts the month AFTER the user's latest transaction, so
 it works the same on old uploads as on fresh ones.
 
+add_shortage_warning() (Req 25) works out the chance the balance goes
+below $0 in the same simulation and picks the warning to show.
+
 add_confidence_intervals() (Req 21) then adds an 80% range to each month:
 the 10th to 90th percentile balance across the Monte Carlo simulated
 futures from services.monte_carlo.forecast_months.
@@ -369,5 +372,100 @@ def add_confidence_intervals(projection, forecast):
             f"{last['label']} is between {_money(last['balance_low'])} "
             f"and {_money(last['balance_high'])}."
         ),
+    }
+    return projection
+
+
+# ---- Req 25: predicted cash-shortage warnings -----------------------------
+
+# Shortage risk (in whole percent) at or above which each warning shows.
+HIGH_RISK_PERCENT = 50
+SOME_RISK_PERCENT = 20
+
+HIGH_RISK_MESSAGE = "High risk of running out of money"
+SOME_RISK_MESSAGE = "Some risk of running out of money"
+
+
+def add_shortage_warning(projection, forecast):
+    """Add the shortage risk and warning (Req 25) to the projection.
+
+    `forecast` is the dict from services.monte_carlo.forecast_months()
+    called with the projection's starting_balance and the same number of
+    months, or None when there isn't enough history.
+
+    The shortage risk is the share of simulated futures whose balance is
+    below $0 at the end of at least one month. It is rounded to a whole
+    percent, and the warning is picked from that rounded number, so the
+    percentage on the page always matches the warning next to it:
+
+        50% or more   level "high"  red     "High risk of running out of money"
+        20% to 49%    level "some"  yellow  "Some risk of running out of money"
+        under 20%     level None    no warning
+
+    projection["shortage"] is None when there is no forecast (nothing is
+    shown), otherwise a dict:
+      risk           share of futures with a shortage, 0 to 1
+      percent        risk as a whole percent
+      simulations    number of simulated futures
+      level          "high", "some" or None
+      message        the warning text, or None
+      first_bad_month  first month whose bad-case (10th percentile)
+                     balance is below $0, the same value as the Low column
+                     of the forecast table, or None
+      bad_case_balance  that month's bad-case balance, or None
+      watch_month    when there is a warning but no month's bad case is
+                     below $0 (the risk is spread across months), the
+                     month with the most futures below $0; otherwise None
+      watch_month_percent  share of futures below $0 in watch_month
+
+    Returns `projection` (changed in place).
+    """
+    projection["shortage"] = None
+    rows = projection["months"]
+    if not forecast or not rows or forecast.get("shortage_probability") is None:
+        return projection
+
+    bands = forecast["bands"]
+    if len(bands) != len(rows):
+        raise ValueError(
+            "forecast and projection must cover the same number of months."
+        )
+
+    risk = forecast["shortage_probability"]
+    percent = int(round(risk * 100))
+    if percent >= HIGH_RISK_PERCENT:
+        level, message = "high", HIGH_RISK_MESSAGE
+    elif percent >= SOME_RISK_PERCENT:
+        level, message = "some", SOME_RISK_MESSAGE
+    else:
+        level, message = None, None
+
+    # Same arithmetic as add_confidence_intervals(), so the month named
+    # here matches the Low column of the table.
+    start = projection["starting_balance"]
+    first_bad_month = bad_case_balance = None
+    for row, band in zip(rows, bands):
+        low = round(start + band["cumulative_low"], 2)
+        if low < 0:
+            first_bad_month, bad_case_balance = row["label"], low
+            break
+
+    watch_month = watch_month_percent = None
+    if level and first_bad_month is None:
+        by_month = forecast["shortage_by_month"]
+        worst = max(range(len(by_month)), key=lambda i: by_month[i])
+        watch_month = rows[worst]["label"]
+        watch_month_percent = int(round(by_month[worst] * 100))
+
+    projection["shortage"] = {
+        "risk": risk,
+        "percent": percent,
+        "simulations": forecast["simulations"],
+        "level": level,
+        "message": message,
+        "first_bad_month": first_bad_month,
+        "bad_case_balance": bad_case_balance,
+        "watch_month": watch_month,
+        "watch_month_percent": watch_month_percent,
     }
     return projection
