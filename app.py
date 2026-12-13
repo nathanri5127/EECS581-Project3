@@ -20,6 +20,7 @@ Dependencies:
 
 from flask import Flask
 from flask_migrate import Migrate
+from flask import redirect, url_for # used to set the default directory to the dashboard - Nathan Richardson
 from werkzeug.middleware.proxy_fix import ProxyFix
 from extensions import db
 from routes.auth import auth_bp
@@ -28,6 +29,7 @@ from routes.patterns import patterns_bp # added by Fabrizio Falcon
 from routes.upload import upload_bp
 from routes.analysis import analysis_bp
 from routes.goals import goals_bp # Req 30 - Maxwell Phachanla
+
 
 app = Flask(__name__)
 
@@ -69,6 +71,11 @@ from models.user import User
 @login_manager.user_loader
 def load_user(user_id):
     return User.query.get(int(user_id))
+
+#12/13/2026 Set the default directry to the dashboard - Nathan Richardson
+@app.route("/")
+def index():
+    return redirect(url_for("dashboard.dashboard"))  # blueprint.function_name
 
 #disables users being able to access dashboard after logging out, by preventing caching of pages
 @app.after_request
