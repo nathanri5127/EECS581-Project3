@@ -22,6 +22,7 @@ from services.seasonal_analysis import analyze_seasonal_patterns
 from services.monte_carlo import MIN_HISTORY_MONTHS, forecast_months
 from services.monthly_analysis import analyze_monthly
 from services.scenarios import plan_scenarios
+from services.budgeting import recommend_budget
 from services.projection import (
     add_confidence_intervals,
     add_shortage_warning,
@@ -108,6 +109,22 @@ def scenarios():
     plan = plan_scenarios(transactions, starting_balance=starting_balance)
     return render_template(
         "scenarios.html", plan=plan, balance_error=balance_error
+    )
+
+
+@patterns_bp.route("/analysis/budget")
+@login_required
+def budget():
+    """Req 27: forecast-based budgeting recommendations.
+
+    Read fresh on every visit, so a category change on the dashboard
+    (Req 12.1) shows up here right away. Programmer: Dillon Figueredo
+    """
+    transactions = Transaction.query.filter_by(user_id=current_user.id).all()
+    return render_template(
+        "budget.html",
+        budget=recommend_budget(transactions),
+        min_history_months=MIN_HISTORY_MONTHS,
     )
 
 
