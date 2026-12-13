@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Budget Recommendations - Runway Financial</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <style>
+        .muted { color: #64748b; }
+        .notice {
+            background: #fef9c3; color: #854d0e; border: 1px solid #eab308;
+            border-radius: 8px; padding: 12px; margin-bottom: 12px;
+        }
+        .table-scroll { overflow-x: auto; }
+        .budget-status { border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+        .budget-status p { margin: 6px 0 0; }
+        .budget-over { background: #fee2e2; color: #991b1b; border: 2px solid #dc2626; }
+        .budget-ok { background: #dcfce7; color: #166534; border: 2px solid #16a34a; }
+        .neg { color: red; }
+        .pos { color: green; }
+    </style>
+</head>
+
+<body>
+    {% include "_navbar.html" %}
+
+    <div class="container">
+
+        <h1>Budget Recommendations</h1>
+
+        {#
+            Req 27 - Forecast-Based Budgeting Recommendations
+            Programmer: Dillon Figueredo (with Claude Opus 5.5)
+            Date created: 12/13/2026
+            Shows a monthly spending limit based on a bad income month from the
+            Monte Carlo forecast, and which flexible categories to cut when
+            average spending is over it. Data comes from services/budgeting.py.
+        #}
+
+        {% macro money(value) %}{% if value < 0 %}-{% endif %}${{ "{:,.2f}".format(value|abs) }}{% endmacro %}
+
+        {% if not budget["has_data"] %}
+
+        <div class="card">
+            <p>
+                No transactions to budget with yet. Upload your transactions on the
+                dashboard to get a recommended spending limit.
+            </p>
+        </div>
+
+        {% elif not budget["enough_history"] %}
+
+        <div class="card">
+            <p>
+                At least {{ min_history_months }} months of transactions are
+                needed for a forecast.
+            </p>
+        </div>
+
+        {% else %}
+
+        <p class="muted">
+            Your recommended spending limit is what you earn in a slow month:
+            the bad-case (10th percentile) monthly income from your forecast.
+            A budget under this limit still works when income is low.
+        </p>
+
+        {% if budget["on_track"] %}
+        <div class="budget-status budget-ok" role="status">
+            <strong>Your current budget is on track.</strong>
+            <p>
+                You spend {{ money(budget["average_expenses"]) }} a month on average,
+                which is within your limit of {{ money(budget["spending_limit"]) }}.
+            </p>
+        </div>
+        {% else %}
+        <div class="budget-status budget-over" role="alert">
+            <strong>You're spending {{ money(budget["gap"]) }} a month over your limit.</strong>
+            <p>
+                You spend {{ money(budget["average_expenses"]) }} a month on average,
+                and your limit is {{ money(budget["spending_limit"]) }}.
+            </p>
+        </div>
+        {% endif %}
+
+        <div class="summary-grid">
+            <div class="summary-card">
+                <h3>Recommended Limit</h3>
+                <h2>{{ money(budget["spending_limit"]) }}</h2>
+                <p class="muted">per month (bad-case income)</p>
+            </div>
+            <div class="summary-card">
+                <h3>Average Spending</h3>
+                <h2>{{ money(budget["average_expenses"]) }}</h2>
+                <p class="muted">per month, over {{ budget["history_months"] }} months</p>
+            </div>
+            <div class="summary-card">
+                <h3>{{ "Room Left" if budget["on_track"] else "Over Limit By" }}</h3>
+                <h2 class="{{ 'pos' if budget['on_track'] else 'neg' }}">
+                    {% if budget["on_track"] %}
+                    {{ money(budget["spending_limit"] - budget["average_expenses"]) }}
+                    {% else %}
+                    {{ money(budget["gap"]) }}
+                    {% endif %}
+                </h2>
+                <p class="muted">per month</p>
+            </div>
+        </div>
+
+        {% if not budget["on_track"] %}
+        <div class="card" style="margin-top: 25px;">
+            <h2>Where to Cut</h2>
+            {% if budget["suggestions"] %}
+            <p class="muted">
+                Your largest flexible categories, biggest first. Recurring bills
+                like rent and subscriptions are not included.
+            </p>
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Category</th>
+                            <th>You Spend / Month</th>
+                            <th>Suggested Cut</th>
+                            <th>New Monthly Target</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in budget["suggestions"] %}
+                        <tr>
+                            <td>{{ s["category"] }}</td>
+                            <td>{{ money(s["monthly"]) }}</td>
+                            <td class="neg">-{{ money(s["cut"]) }}</td>
+                            <td>{{ money(s["new_monthly"]) }}</td>
+                        </tr>
+                        {% endfor %}
+                        <tr>
+                            <td><strong>Total</strong></td>
+                            <td></td>
+                            <td class="neg"><strong>-{{ money(budget["suggested_total"]) }}</strong></td>
+                            <td></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            {% if budget["fully_covered"] %}
+            <p>These cuts cover the full {{ money(budget["gap"]) }} gap.</p>
+            {% else %}
+            <p class="neg">
+                Cutting these categories completely still leaves
+                {{ money(budget["uncovered"]) }} a month over the limit. Bringing that
+                down means lowering a fixed bill or raising your income.
+            </p>
+            {% endif %}
+            {% else %}
+            <p>
+                You don't have any flexible spending to cut. All of your spending is
+                recurring bills or fixed categories, so bringing it down means
+                lowering a bill or raising your income.
+            </p>
+            {% endif %}
+
+            {% if budget["uncategorized_monthly"] > 0 %}
+            <p class="muted">
+                {{ money(budget["uncategorized_monthly"]) }} a month of your spending is
+                Uncategorized. Set its category on the dashboard and it can be included
+                in these suggestions.
+            </p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if budget["recurring_bills"] %}
+        <div class="card">
+            <h2>Recurring Bills (Not Cut)</h2>
+            <p class="muted">
+                These were found on a regular schedule, so they're treated as fixed.
+            </p>
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Bill</th>
+                            <th>Category</th>
+                            <th>Frequency</th>
+                            <th>Cost / Month</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in budget["recurring_bills"] %}
+                        <tr>
+                            <td>{{ item["description"] }}</td>
+                            <td>{{ item["category"] }}</td>
+                            <td>{{ item["frequency"] }}</td>
+                            <td>{{ money(item["monthly_cost"]) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        {% endif %}
+
+    </div>
+</body>
+</html>
