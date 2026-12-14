@@ -42,7 +42,12 @@ from datetime import date
 import pandas as pd
 
 from services.analysis_utils import transactions_to_frame
-from services.monte_carlo import CONFIDENCE_LEVEL, MIN_HISTORY_MONTHS
+from services.monte_carlo import (
+    CONFIDENCE_LEVEL,
+    MIN_HISTORY_MONTHS,
+    forecast_months,
+)
+from services.monthly_analysis import analyze_monthly
 from services.recurring_analysis import (
     FREQUENCIES,
     find_recurring_expenses,
@@ -468,4 +473,34 @@ def add_shortage_warning(projection, forecast):
         "watch_month": watch_month,
         "watch_month_percent": watch_month_percent,
     }
+    return projection
+
+
+# ---- Forecast page data (shared by the page and the PDF report) -----------
+# claude is the goat (Aidan 12/13/26) Opus 5.5
+def build_forecast_page(transactions, starting_balance=None,
+                        months=DEFAULT_MONTHS):
+    """Everything the Projections page shows, in one dict.
+
+    Runs project_expenses_and_balance(), the Monte Carlo forecast over the
+    same months from the same starting balance, the 80% ranges (Req 21)
+    and the shortage warning (Req 25). The Projections page and the PDF
+    report (Req 32) both call this, so their numbers always match.
+
+    projection["confidence"] and projection["shortage"] are None when there
+    are fewer than MIN_HISTORY_MONTHS months of history.
+    """
+    transactions = list(transactions)
+    projection = project_expenses_and_balance(
+        transactions, months=months, starting_balance=starting_balance
+    )
+    forecast = None
+    if projection["has_data"]:
+        forecast = forecast_months(
+            analyze_monthly(transactions)["months"],
+            months=len(projection["months"]),
+            starting_balance=projection["starting_balance"],
+        )
+    add_confidence_intervals(projection, forecast)
+    add_shortage_warning(projection, forecast)
     return projection

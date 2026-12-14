@@ -12,22 +12,20 @@ Dependencies:
 - Flask
 """
 import math
+from datetime import date
+from io import BytesIO
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 
 from models.transaction import Transaction
 from services.recurring_analysis import find_recurring_expenses
 from services.seasonal_analysis import analyze_seasonal_patterns
-from services.monte_carlo import MIN_HISTORY_MONTHS, forecast_months
-from services.monthly_analysis import analyze_monthly
+from services.monte_carlo import MIN_HISTORY_MONTHS
 from services.scenarios import plan_scenarios
 from services.budgeting import recommend_budget
-from services.projection import (
-    add_confidence_intervals,
-    add_shortage_warning,
-    project_expenses_and_balance,
-)
+from services.projection import build_forecast_page
+from services.report import build_report, render_report_pdf, report_filename
 
 patterns_bp = Blueprint(
     "patterns",
@@ -71,30 +69,54 @@ def projection():
     )
 
     # projection code added 12/6/26 by Claude Opus 5.5. Verified that the projection is working correctly and returns the expected results.
-    projection = project_expenses_and_balance(
+    # Req 21 and Req 25: the 80% range and the shortage risk come from the
+    # Monte Carlo simulation over the same months and starting balance as
+    # the table; both are None with fewer than MIN_HISTORY_MONTHS months.
+    # build_forecast_page is shared with the PDF report (Req 32), so the
+    # PDF always shows the same numbers as this page.
+    projection = build_forecast_page(
         transactions, starting_balance=starting_balance
     )
-
-    # Req 21 and Req 25: the 80% range and the shortage risk both come
-    # from the Monte Carlo simulation over the same months, starting from
-    # the same balance as the table. forecast_months returns None (no
-    # range, risk or warning shown) when there are fewer than
-    # MIN_HISTORY_MONTHS months of history.
-    forecast = None
-    if projection["has_data"]:
-        forecast = forecast_months(
-            analyze_monthly(transactions)["months"],
-            months=len(projection["months"]),
-            starting_balance=projection["starting_balance"],
-        )
-    add_confidence_intervals(projection, forecast)
-    add_shortage_warning(projection, forecast)
 
     return render_template(
         "projection.html",
         projection=projection,
         min_history_months=MIN_HISTORY_MONTHS,
         balance_error=balance_error,
+    )
+
+
+@patterns_bp.route("/analysis/projection/report.pdf")
+@login_required
+def projection_report():
+    """Req 32: download the forecast report as a PDF.
+
+    Only the logged-in user's transactions are read, and @login_required
+    sends a logged-out visitor to the login page. The starting balance
+    from the Projections page box is passed along, so the PDF matches the
+    page the user was looking at. Without enough history there is no
+    report: the button is disabled, and a direct visit goes back to the
+    Projections page, which shows the reason.
+    """
+    # Let claude cook here (Aidan, 12/13/26)
+    transactions = Transaction.query.filter_by(user_id=current_user.id).all()
+    starting_balance, _ = _read_starting_balance(
+        request.args.get("starting_balance", "")
+    )
+    report = build_report(
+        transactions,
+        starting_balance=starting_balance,
+        today=date.today(),
+        username=current_user.username,
+    )
+    if not report["available"]:
+        return redirect(url_for("patterns.projection"))
+
+    return send_file(
+        BytesIO(render_report_pdf(report)),
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=report_filename(report["date"]),
     )
 
 

@@ -38,6 +38,10 @@
         .shortage-some { background: #fef9c3; color: #854d0e; border: 2px solid #eab308; }
         .risk-high { color: #dc2626; }
         .risk-some { color: #a16207; }
+        /* Req 32: PDF report button */
+        .report-download { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; }
+        .report-download form { margin: 0; }
+        .report-download button[disabled] { opacity: 0.5; cursor: not-allowed; }
     </style>
 </head>
 
@@ -55,6 +59,27 @@
 
         {% set confidence = projection["confidence"] %}
         {% set shortage = projection["shortage"] %}
+
+        {# Req 32: forecast report as a PDF. Needs a forecast (Req 19), so
+           without enough history the button is disabled and says why. #}
+        <div class="report-download">
+            {% if confidence %}
+            <form method="get" action="{{ url_for('patterns.projection_report') }}">
+                {% if projection.get("starting_balance_is_custom") %}
+                <input type="hidden" name="starting_balance"
+                       value="{{ '%.2f'|format(projection['starting_balance']) }}">
+                {% endif %}
+                <button type="submit">Download PDF</button>
+            </form>
+            <span class="muted">Forecast report with the numbers on this page.</span>
+            {% else %}
+            <button type="button" disabled aria-describedby="report-unavailable">Download PDF</button>
+            <span class="muted" id="report-unavailable">
+                At least {{ min_history_months }} months of transactions are
+                needed for a forecast.
+            </span>
+            {% endif %}
+        </div>
 
         {% if projection["has_data"] %}
 
