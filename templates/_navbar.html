@@ -9,6 +9,7 @@
     Revisions: 
       12/11/2026 - Added Goals to the nav bar (Nathan Richardson)
       12/13/2026 - Added Budget to the nav bar, Req 27 (Dillon Figueredo)
+      12/13/2026 - Added Emergency Fund to the nav bar, Req 26
     Preconditions: a user is logged in (current_user is set) and the page links
         static/css/style.css, which holds the .navbar styles.
     Postconditions: the page shows the navbar, with the current page's link highlighted.
@@ -36,6 +37,8 @@
            class="{{ 'active' if request.path == url_for('patterns.scenarios') }}">Scenarios</a>
         <a href="{{ url_for('patterns.budget') }}"
            class="{{ 'active' if request.path == url_for('patterns.budget') }}">Budget</a>
+        <a href="{{ url_for('patterns.emergency_fund') }}"
+           class="{{ 'active' if request.path == url_for('patterns.emergency_fund') }}">Emergency Fund</a>
          <a href="{{ url_for('goals.goals') }}"
            class="{{ 'active' if request.path == url_for('goals.goals') }}">Goals</a>
         <span class="nav-user">{{ current_user.username }}</span>

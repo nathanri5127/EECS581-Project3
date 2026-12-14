@@ -1,0 +1,264 @@
+<!-- Emergency Fund - Runway Financial 
+ Shoutout to claude for doing this 12/23/26, Opus 5.5, Aidan verified-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Emergency Fund - Runway Financial</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <style>
+        .muted { color: #64748b; }
+        .fund-form { display: grid; gap: 14px; max-width: 460px; }
+        .fund-form label { font-weight: 600; display: block; margin-bottom: 4px; }
+        .fund-form input { padding: 8px 10px; width: 100%; max-width: 220px; box-sizing: border-box; }
+        .fund-form .hint { font-size: 0.85em; color: #64748b; margin-top: 4px; }
+        .field-error { color: #b91c1c; font-size: 0.9em; margin-top: 4px; }
+        .fund-form input[aria-invalid="true"] { border: 2px solid #dc2626; }
+        .fund-result { border-radius: 8px; padding: 14px 16px; margin-top: 18px; }
+        .fund-result p { margin: 6px 0 0; }
+        .fund-reached { background: #dcfce7; color: #166534; border: 2px solid #16a34a; }
+        .fund-progress { background: #e0e7ff; color: #1e3a8a; border: 2px solid #2563eb; }
+        .fund-waiting { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    </style>
+</head>
+
+<body>
+    {% include "_navbar.html" %}
+
+    <div class="container">
+
+        <h1>Emergency Fund</h1>
+
+        {#
+            Req 26 - Emergency Fund Recommendation Calculator
+            Programmer: Claude Opus 5.5, for Aidan Prather
+            Date created: 12/13/2026
+            Target = average monthly expenses (Req 15) x months, where the
+            months come from the income stability label (Req 24): Stable 3,
+            Moderate 6, Volatile 9. The user can change the months and enter
+            their savings to see how long the fund takes to build.
+            Data comes from services/emergency_fund.py. The server does every
+            calculation; the script at the bottom only repeats the same math
+            so the numbers update while the user types.
+        #}
+
+        {% macro money(value) %}{% if value < 0 %}-{% endif %}${{ "{:,.2f}".format(value|abs) }}{% endmacro %}
+
+        {% if not plan["has_data"] %}
+
+        <div class="card">
+            <p>
+                No transactions yet. Upload your transactions on the dashboard to
+                get an emergency fund recommendation.
+            </p>
+        </div>
+
+        {% elif not plan["enough_history"] %}
+
+        <div class="card">
+            <p>
+                At least {{ min_history_months }} months of transactions are
+                needed for a forecast.
+            </p>
+        </div>
+
+        {% else %}
+
+        <p class="muted">
+            An emergency fund covers your expenses if income stops for a while.
+            The less steady your income, the more months it should cover.
+        </p>
+
+        <div class="summary-grid">
+            <div class="summary-card">
+                <h3>Recommended Fund</h3>
+                <h2 id="target-value">{{ money(plan["target"]) }}</h2>
+                <p class="muted" id="target-detail">
+                    <span id="months-label">{{ plan["months"] }}</span> months &times;
+                    {{ money(plan["average_monthly_expenses"]) }}
+                </p>
+            </div>
+            <div class="summary-card">
+                <h3>Average Expenses</h3>
+                <h2>{{ money(plan["average_monthly_expenses"]) }}</h2>
+                <p class="muted">per month, over {{ plan["history_months"] }} months</p>
+            </div>
+            <div class="summary-card">
+                <h3>Income Stability</h3>
+                <h2>{{ plan["stability"]["label"] }}</h2>
+                <p class="muted">
+                    score {{ plan["stability"]["score"] }} &rarr;
+                    {{ plan["recommended_months"] }} months recommended
+                </p>
+            </div>
+        </div>
+
+        <div class="card" style="margin-top: 25px;">
+
+            <h2>How Long Will It Take?</h2>
+
+            <form method="get" action="{{ url_for('patterns.emergency_fund') }}"
+                  class="fund-form" id="fund-form" novalidate
+                  data-average="{{ '%.2f'|format(plan['average_monthly_expenses']) }}">
+
+                <div>
+                    <label for="months">Months of expenses</label>
+                    <input type="number" id="months" name="months" inputmode="numeric"
+                           min="{{ min_months }}" max="{{ max_months }}" step="1"
+                           value="{{ plan['months'] }}"
+                           {% if plan["errors"].get("months") %}aria-invalid="true"{% endif %}>
+                    <div class="hint">
+                        Recommended: {{ plan["recommended_months"] }} for
+                        {{ plan["stability"]["label"] }} income (Stable 3, Moderate 6, Volatile 9).
+                        {% if plan["months_is_custom"] %}
+                        <a href="{{ url_for('patterns.emergency_fund') }}">Use recommended</a>
+                        {% endif %}
+                    </div>
+                    <div class="field-error" id="months-error">{{ plan["errors"].get("months", "") }}</div>
+                </div>
+
+                <div>
+                    <label for="savings">Current savings ($)</label>
+                    <input type="text" id="savings" name="savings" inputmode="decimal"
+                           value="{{ request.args.get('savings', '') }}" placeholder="3000.00"
+                           {% if plan["errors"].get("savings") %}aria-invalid="true"{% endif %}>
+                    <div class="field-error" id="savings-error">{{ plan["errors"].get("savings", "") }}</div>
+                </div>
+
+                <div>
+                    <label for="monthly_saving">How much you can save per month ($)</label>
+                    <input type="text" id="monthly_saving" name="monthly_saving" inputmode="decimal"
+                           value="{{ request.args.get('monthly_saving', '') }}" placeholder="500.00"
+                           {% if plan["errors"].get("monthly_saving") %}aria-invalid="true"{% endif %}>
+                    <div class="field-error" id="monthly-error">{{ plan["errors"].get("monthly_saving", "") }}</div>
+                </div>
+
+                <div><button type="submit">Calculate</button></div>
+            </form>
+
+            <div id="fund-result" role="status" aria-live="polite">
+                {% if plan["goal_reached"] %}
+                <div class="fund-result fund-reached">
+                    <strong>Goal reached</strong>
+                    <p>
+                        Your savings of {{ money(plan["savings"]) }} already cover the
+                        {{ money(plan["target"]) }} target.
+                    </p>
+                </div>
+                {% elif plan["months_to_goal"] is not none %}
+                <div class="fund-result fund-progress">
+                    <strong>{{ plan["months_to_goal"] }} month{{ "s" if plan["months_to_goal"] != 1 }}
+                        to reach {{ money(plan["target"]) }}</strong>
+                    <p>
+                        You need {{ money(plan["remaining"]) }} more. Saving
+                        {{ money(plan["monthly_saving"]) }} a month gets you there in
+                        {{ plan["months_to_goal"] }} month{{ "s" if plan["months_to_goal"] != 1 }}.
+                    </p>
+                </div>
+                {% else %}
+                <div class="fund-result fund-waiting">
+                    Enter your current savings and how much you can save each month
+                    to see how long it will take.
+                </div>
+                {% endif %}
+            </div>
+
+        </div>
+
+        {% endif %}
+
+    </div>
+
+    {% if plan["enough_history"] %}
+    <script>
+    // Req 26, criterion 4: update the target and the result while the user
+    // types. Same math as services/emergency_fund.py (whole cents, round up),
+    // so the numbers match what Calculate shows.
+    (function () {
+        var form = document.getElementById("fund-form");
+        if (!form) { return; }
+        var average = Math.round(parseFloat(form.dataset.average) * 100);
+        var monthsBox = document.getElementById("months");
+        var savingsBox = document.getElementById("savings");
+        var monthlyBox = document.getElementById("monthly_saving");
+        var result = document.getElementById("fund-result");
+        var MIN = {{ min_months }}, MAX = {{ max_months }};
+
+        function money(cents) {
+            var sign = cents < 0 ? "-" : "";
+            return sign + "$" + (Math.abs(cents) / 100).toLocaleString("en-US", {
+                minimumFractionDigits: 2, maximumFractionDigits: 2
+            });
+        }
+        function plural(n) { return n === 1 ? "" : "s"; }
+        // Returns cents, or an error message string.
+        function readMoney(box, label) {
+            var text = box.value.trim().replace(/[$,]/g, "");
+            if (!text) { return "Enter your " + label + "."; }
+            var value = Number(text);
+            var Label = label.charAt(0).toUpperCase() + label.slice(1);
+            if (!isFinite(value)) { return Label + " must be a number, like 1250.00."; }
+            if (value < 0) { return Label + " can't be negative."; }
+            return Math.round(value * 100);
+        }
+        function show(id, message) {
+            document.getElementById(id).textContent = message || "";
+        }
+        function box(kind, title, detail) {
+            result.innerHTML = '<div class="fund-result fund-' + kind + '"><strong></strong>' +
+                (detail ? "<p></p>" : "") + "</div>";
+            result.querySelector("strong").textContent = title;
+            if (detail) { result.querySelector("p").textContent = detail; }
+        }
+        // An old answer must not stay on screen next to an error.
+        function waiting() {
+            result.innerHTML = '<div class="fund-result fund-waiting"></div>';
+            result.querySelector("div").textContent =
+                "Fix the highlighted box to see how long it will take.";
+        }
+
+        function update() {
+            var months = Number(monthsBox.value);
+            if (!Number.isInteger(months) || months < MIN || months > MAX) {
+                show("months-error", "Months must be a whole number from " + MIN + " to " + MAX + ".");
+                waiting();
+                return;
+            }
+            show("months-error", "");
+            var target = average * months;
+            document.getElementById("target-value").textContent = money(target);
+            document.getElementById("months-label").textContent = months;
+
+            // Only judge the amounts once the user has typed something.
+            if (!savingsBox.value.trim() && !monthlyBox.value.trim()) { return; }
+            var savings = readMoney(savingsBox, "current savings");
+            if (typeof savings === "string") { show("savings-error", savings); waiting(); return; }
+            show("savings-error", "");
+            if (savings >= target) {
+                show("monthly-error", "");
+                box("reached", "Goal reached", "Your savings of " + money(savings) +
+                    " already cover the " + money(target) + " target.");
+                return;
+            }
+            var monthly = readMoney(monthlyBox, "monthly saving");
+            if (monthly === 0) { monthly = "Monthly saving must be more than $0 to reach the goal."; }
+            if (typeof monthly === "string") { show("monthly-error", monthly); waiting(); return; }
+            show("monthly-error", "");
+            var remaining = target - savings;
+            var n = Math.ceil(remaining / monthly);
+            box("progress", n + " month" + plural(n) + " to reach " + money(target),
+                "You need " + money(remaining) + " more. Saving " + money(monthly) +
+                " a month gets you there in " + n + " month" + plural(n) + ".");
+        }
+
+        [monthsBox, savingsBox, monthlyBox].forEach(function (b) {
+            b.addEventListener("input", update);
+        });
+    })();
+    </script>
+    {% endif %}
+</body>
+</html>

@@ -24,6 +24,7 @@ from services.seasonal_analysis import analyze_seasonal_patterns
 from services.monte_carlo import MIN_HISTORY_MONTHS
 from services.scenarios import plan_scenarios
 from services.budgeting import recommend_budget
+from services.emergency_fund import MAX_MONTHS, MIN_MONTHS, plan_emergency_fund
 from services.projection import build_forecast_page
 from services.report import build_report, render_report_pdf, report_filename
 
@@ -147,6 +148,25 @@ def budget():
         "budget.html",
         budget=recommend_budget(transactions),
         min_history_months=MIN_HISTORY_MONTHS,
+    )
+
+
+@patterns_bp.route("/analysis/emergency-fund")
+@login_required
+def emergency_fund():
+    """Req 26: emergency fund recommendation calculator.
+
+    The form submits with GET, so the numbers stay in the address and the
+    page can be reloaded or shared with itself. Only the logged-in user's
+    transactions are read.
+    """
+    transactions = Transaction.query.filter_by(user_id=current_user.id).all()
+    return render_template(
+        "emergency_fund.html",
+        plan=plan_emergency_fund(transactions, request.args),
+        min_history_months=MIN_HISTORY_MONTHS,
+        min_months=MIN_MONTHS,
+        max_months=MAX_MONTHS,
     )
 
 
